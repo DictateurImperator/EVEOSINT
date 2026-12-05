@@ -307,11 +307,11 @@ class PublicTests(unittest.TestCase):
         public.store(target,'Shared private ship page')
         self.assertEqual(public.load(target)['html'],'Shared private ship page')
 
-    def test_cached_killmail_with_experimental_annotations_is_not_reused(self):
+    def test_cached_killmail_from_previous_display_is_not_reused(self):
         target=public.resolve('/kill/123')
         public.store(target,'Standard killmail')
         path=public.ROOT/('snapshot-'+target.digest+'.json')
-        saved=json.loads(path.read_text());saved.pop('killmail_view_version')
+        saved=json.loads(path.read_text());saved['killmail_view_version']=public.KILLMAIL_VIEW_VERSION-1
         path.write_text(json.dumps(saved))
         self.assertIsNone(public.load(target))
         self.assertIsNone(public.load(target,allow_stale=True))

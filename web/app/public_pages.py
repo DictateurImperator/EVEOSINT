@@ -20,7 +20,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 
 ROOT = Path(__file__).resolve().parents[2] / 'data' / 'public_pages'
 CACHE_VERSION = 4
-KILLMAIL_VIEW_VERSION = 1
+KILLMAIL_VIEW_VERSION = 2
 MAX_ENTRIES = 256
 MAX_BYTES = 64 * 1024 * 1024
 MAX_ENTRY_BYTES = 2 * 1024 * 1024

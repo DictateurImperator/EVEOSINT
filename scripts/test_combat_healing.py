@@ -105,13 +105,15 @@ class HealingTests(unittest.TestCase):
         self.assertIn('100 HP',html)
         self.assertNotIn('To:',html)
 
-    def test_standard_killmail_hides_all_debug_annotations_even_if_data_is_present(self):
+    def test_standard_killmail_shows_recorded_support_and_activity(self):
         mail=km();mail['recorded_activity']=dict(damage_hp=12345,healing_hp=100,capacitor_gj=90)
         rows=healing.enrich(mail,healing.collect(mail,[event()]))
         html=f.load('public_page_renderer').content('killmail_detail.html',dict(killmail=mail,error=None,
             healers=rows,batteries=rows,assists=rows,battery_assists=rows))
-        self.assertNotIn('data-healing="1"',html)
-        self.assertNotIn('aria-label="Victim recorded activity"',html)
+        self.assertEqual(html.count('data-healing="1"'),4)
+        self.assertIn('aria-label="Victim recorded activity"',html)
+        self.assertIn('12,345',html)
+        self.assertNotIn('>TEST<',html)
         self.assertIn('id="attackers-list"',html)
 
     def test_metadata_failure_keeps_healing_visible(self):
@@ -122,6 +124,63 @@ class HealingTests(unittest.TestCase):
         self.assertIn('Outside Logi',html)
         self.assertIn('100 HP',html)
         self.assertIn('Test Logi Ship',html)
+
+
+class SharedKillmailRouteTests(unittest.TestCase):
+    def setUp(self):
+        import ast
+        from fastapi import APIRouter, Request
+        from fastapi.responses import HTMLResponse
+        from unittest.mock import Mock
+        source = f.ROOT / 'web/app/routes_entities.py'
+        module = ast.parse(source.read_text())
+        module.body = [node for node in module.body if isinstance(node, ast.FunctionDef) and node.name == 'kill_profile']
+        self.mail = km()
+        self.rows = healing.enrich(self.mail, healing.collect(self.mail, [event()]))
+        self.ns = dict(__name__=f.PACKAGE+'.routes_entities', __package__=f.PACKAGE,
+            router=APIRouter(), Request=Request, HTMLResponse=HTMLResponse,
+            EntityError=f.entities.EntityError, templates=f.templates,
+            get_killmail_detail=Mock(return_value=self.mail), require_login=lambda request: None,
+            app_context=lambda **kwargs: dict(kwargs, show_app_layout=False),
+            get_killmail_location_previews=lambda location: {})
+        exec(compile(module, str(source), 'exec'), self.ns)
+        self.request = Request(dict(type='http', method='GET', path='/kill/123', headers=[],
+            query_string=b'', scheme='http', server=('testserver',80)))
+
+    def support(self, mail):
+        mail['recorded_activity'] = dict(damage_hp=12345, healing_hp=100, capacitor_gj=90)
+        return dict(healers=self.rows, batteries=self.rows, assists=self.rows, battery_assists=self.rows)
+
+    def test_shared_handler_loads_support_once_without_mutating_official_km(self):
+        with patch.object(healing, 'get_support', side_effect=self.support) as support:
+            response = self.ns['kill_profile'](self.request, 123)
+        self.assertEqual(response.status_code, 200)
+        support.assert_called_once()
+        self.assertNotIn('recorded_activity', self.mail)
+        self.assertIn('recorded_activity', response.context['killmail'])
+        self.assertEqual(response.body.count(b'data-healing="1"'), 4)
+        self.assertIn(b'12,345 HP', response.body)
+        self.assertNotIn(b'>TEST<', response.body)
+
+    def test_public_gateway_reuses_same_handler_and_support_panels(self):
+        import sys
+        from types import ModuleType
+        renderer = f.load('public_page_renderer')
+        public = f.load('public_pages')
+        modules = {f.PACKAGE+'.'+name: ModuleType(f.PACKAGE+'.'+name)
+            for name in ('routes_entities','routes_home','routes_superintel','routes_admin_rankings')}
+        modules[f.PACKAGE+'.routes_entities'].kill_profile = self.ns['kill_profile']
+        with patch.dict(sys.modules, modules), patch.object(healing, 'get_support', side_effect=self.support) as support:
+            html = renderer.render(self.request, public.resolve('/kill/123'))
+        support.assert_called_once()
+        visible = public.sanitize(html, {'killboard': {'enabled': True}}, '/kill/123', interactive=True)
+        self.assertEqual(visible.count('data-healing="1"'), 4)
+        self.assertIn('Logi', visible)
+        self.assertIn('100 HP', visible)
+        self.assertIn('12,345 HP', visible)
+        self.assertIn('aria-label="Victim recorded activity"', visible)
+        self.assertNotIn('>TEST<', visible)
+        self.assertNotIn('recorded_activity', self.mail)
 
 
 if __name__=='__main__':unittest.main()

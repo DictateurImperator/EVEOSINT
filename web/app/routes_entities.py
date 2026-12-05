@@ -2619,6 +2619,12 @@ def kill_profile(request: Request, killmail_id: int):
     except EntityError as exc:
         return _entity_route_error_response(request, exc)
 
+    from .combat_healing import get_support
+    # Annotations belong to this response; keep the cached official KM unchanged.
+    if killmail:
+        killmail = dict(killmail)
+    support = get_support(killmail)
+
     title = "EVEOSINT - Killmail"
     if killmail and killmail.get("victim_ship"):
         title = f"EVEOSINT - Killmail {killmail_id} - {killmail['victim_ship']['name']}"
@@ -2634,6 +2640,7 @@ def kill_profile(request: Request, killmail_id: int):
         "error": error,
         "killmail_id": killmail_id,
         "killmail": killmail,
+        **support,
         "location_previews": get_killmail_location_previews(killmail.get("location")) if killmail else {},
     })
     return templates.TemplateResponse(
