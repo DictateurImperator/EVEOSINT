@@ -1,0 +1,15 @@
+# Publish source and documentation only; never local sessions, logs or binaries.
+*
+!.gitignore
+!README.md
+!build.py
+!go.mod
+!*.go
+!launcher/
+launcher/*
+!launcher/go.mod
+!launcher/*.go
+
+# Override the source allowlist for private helpers and local instructions.
+*private*
+AGENTS.md
