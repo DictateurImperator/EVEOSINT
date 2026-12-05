@@ -131,6 +131,9 @@ def build_top_menu(user, active_module):
         items=[item for item in items if item["menu_key"]!="leaderboard"]
         insert_at=next((i+1 for i,item in enumerate(items) if item["menu_key"]=="tools"),len(items))
         items.insert(insert_at,leaderboard)
+    if not any(item['menu_key'] == 'downloads' for item in items):
+        items.append(dict(id=None, menu_key='downloads', label='Downloads', href='/downloads',
+                          icon='', permission_key=None))
     trailing={key:[item for item in items if item["menu_key"]==key] for key in ("admin","profiles")}
     items=[item for item in items if item["menu_key"] not in trailing]+trailing["admin"]+trailing["profiles"]
 

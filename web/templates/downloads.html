@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="h3 fw-bold mb-2">Downloads</h1>
+<p class="muted-line mb-4">Tools to contribute combat observations to EVEOSINT.</p>
+<section class="content-card p-4" style="max-width:900px">
+  <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
+    <div><h2 class="h4 mb-1">EVEOSINT Companion</h2><span class="muted-line">Windows · Version {{ companion_version }}</span></div>
+    <a class="btn btn-primary" href="{{ companion_download }}">Download for Windows (.exe)</a>
+  </div>
+  <p>The Companion reads your EVE Online Gamelogs and sends observations for the characters you choose. This helps EVEOSINT study healing, capacitor support and combat activity around killmails.</p>
+  <ul>
+    <li><strong>Read-only access to game logs.</strong> It does not modify EVE files, read game memory or control the game.</li>
+    <li><strong>Local combat statistics.</strong> View outgoing DPS and healing per second over the last minute, plus five-minute totals.</li>
+    <li><strong>EVE Online SSO.</strong> Add the characters you want to send. Your EVE password stays with CCP; this login only authorizes uploads.</li>
+    <li><strong>You choose when to start.</strong> History is optional and off by default. Live batches are sent hourly; detected destruction signals trigger a 30-minute summary without waiting for that interval.</li>
+  </ul>
+  <h3 class="h6 mt-4">Getting started</h3>
+  <ol>
+    <li>Download and open the Windows EXE.</li>
+    <li>Click <strong>Connect with EVE Online</strong> and authenticate each character you want to add.</li>
+    <li>Check the detected <code>Documents\EVE\logs\Gamelogs</code> folder, choose your characters, then click <strong>Start</strong>.</li>
+  </ol>
+  <p class="small muted-line">Recent uploads can include complete timestamped Gamelog records, such as combat and movement messages. Older uploads are restricted to damage, healing and capacitor events unless a replay period is requested. Observations are player-supplied logs, not CCP-certified killmails.</p>
+  <p class="small">Your settings, upload queue and Windows-protected session remain in the Companion's local application data folder. Updating the EXE preserves them.</p>
+  <p class="mb-0"><a href="https://github.com/DictateurImperator/EVEOSINT/tree/dev_0.1.4_024/companion" target="_blank" rel="noopener noreferrer">Source code and detailed documentation</a> · <a href="/public/legal">Legal &amp; Privacy</a></p>
+  <details class="mt-3 small"><summary>Verify this download (SHA-256)</summary><code style="overflow-wrap:anywhere">{{ companion_sha256 }}</code></details>
+</section>
+{% endblock %}

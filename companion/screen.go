@@ -212,6 +212,10 @@ func buildScreen(m screenModel) scene {
 		state = "Waiting for site"
 		stateColor = amber
 	}
+	if m.Status.UpdateRequired || m.SSO.UpdateRequired {
+		state = "Update required"
+		stateColor = amber
+	}
 	if m.Status.ReadError != "" || m.Error != "" {
 		state = "Needs attention"
 		stateColor = amber
@@ -260,11 +264,19 @@ func buildScreen(m screenModel) scene {
 			label = "Add EVE character"
 		}
 		authEnabled := !m.Status.Running && !m.SSO.Busy && !m.Busy && !m.Closing
-		button("sso_connect", label, box{margin + 12, y + 13, 215, 36}, true, authEnabled)
+		needsUpdate := m.SSO.UpdateRequired || m.Status.UpdateRequired
+		if needsUpdate {
+			button("companion_update", "Download update", box{margin + 12, y + 13, 215, 36}, true, !m.Busy && !m.Closing)
+		} else {
+			button("sso_connect", label, box{margin + 12, y + 13, 215, 36}, true, authEnabled)
+		}
 		button("sso_disconnect", "Disconnect", box{margin + 240, y + 13, 110, 36}, false, authEnabled && m.SSO.Connected)
 		message := fmt.Sprintf("%d authenticated characters", len(m.SSO.Characters))
 		if m.SSO.Message != "" {
 			message = m.SSO.Message
+		}
+		if needsUpdate {
+			message = "Companion update required. Download the current version to resume sending."
 		}
 		text(box{margin + 365, y + 8, content - 380, 46}, message, 12, muted, false, 0)
 		y += 76
@@ -410,6 +422,6 @@ func buildScreen(m screenModel) scene {
 		current = "Waiting for a log file"
 	}
 	text(box{margin, h - 34, content - 250, 22}, current, 10, muted, false, 0)
-	text(box{w - margin - 245, h - 34, 245, 22}, "EVE files remain untouched · 019", 10, muted, false, 2)
+	text(box{w - margin - 245, h - 34, 245, 22}, "EVE files remain untouched · "+companionVersion, 10, muted, false, 2)
 	return s
 }

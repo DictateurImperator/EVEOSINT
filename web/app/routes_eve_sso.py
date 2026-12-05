@@ -5,6 +5,7 @@ from fastapi.responses import RedirectResponse, JSONResponse
 from . import eve_sso as sso
 from . import combat_timeline as store
 from .main_objects import templates
+from .companion_release import require_version
 
 router=APIRouter()
 HEADERS={'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}
@@ -66,6 +67,8 @@ async def small_json(request):
 async def device_begin(request: Request):
     from starlette.concurrency import run_in_threadpool
     if store.MAINTENANCE.exists(): raise HTTPException(503)
+    upgrade=require_version(request)
+    if upgrade is not None: return upgrade
     data=await small_json(request)
     auth=request.headers.get('authorization','')
     identity=await run_in_threadpool(sso.session_owner,auth[7:],'device') if auth.startswith('Bearer ') else None
@@ -83,6 +86,8 @@ async def device_begin(request: Request):
 async def device_poll(request: Request):
     from starlette.concurrency import run_in_threadpool
     if store.MAINTENANCE.exists(): raise HTTPException(503)
+    upgrade=require_version(request)
+    if upgrade is not None: return upgrade
     data=await small_json(request)
     try:
         result=await run_in_threadpool(sso.poll,data.get('state',''),data.get('proof',''))

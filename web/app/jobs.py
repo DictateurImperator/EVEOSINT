@@ -153,7 +153,7 @@ def _normalize_job(raw_job):
     log_path = raw_job.get("log_path")
     enabled = bool(raw_job.get("enabled", True))
 
-    if job_type not in {"sde", "killmails", "recent_kill_pilots_affiliation", "character_skill_inference", "population_alliances_init", "population_alliances_daily", "sovereignty_esi", "killmail_forensics_setup", "killmail_forensics_analysis", "killmail_archive_refresh", "mer_economy", "first_loss_study", "first_loss_purge", "zkill_prices", "killmail_values", "killmail_price_recovery", "killmail_rankings", "killmail_day_recovery", "abyssal_repricing"}:
+    if job_type not in {"sde", "killmails", "recent_kill_pilots_affiliation", "character_skill_inference", "population_alliances_init", "population_alliances_daily", "sovereignty_esi", "killmail_forensics_setup", "killmail_forensics_analysis", "killmail_archive_refresh", "mer_economy", "first_loss_study", "first_loss_purge", "zkill_prices", "killmail_values", "killmail_price_recovery", "killmail_rankings", "killmail_day_recovery", "abyssal_repricing", "combat_support"}:
         raise JobError(f"job_type_invalid:{key}")
 
     if not isinstance(command, list) or not command:
@@ -349,7 +349,16 @@ def load_jobs_config():
             'log_path': str(Path.home() / 'eveosint/data/logs/abyssal_repricing.log'), 'enabled': True,
         }))
 
+    if not any(job['key'] == 'synchronize_combat_logs' for job in jobs):
+        jobs.append(_normalize_job({
+            'key': 'synchronize_combat_logs', 'label': 'Combat logs · Synchronize killmails and support',
+            'type': 'combat_support',
+            'command': [sys.executable, str(Path(__file__).resolve().parents[2] / 'scripts/recalculate_combat_support.py')],
+            'log_path': str(Path.home() / 'eveosint/data/logs/combat_support.log'), 'enabled': True,
+        }))
+
     allowed_keys = {
+        'synchronize_combat_logs',
         'reprice_abyssal_killmails',
         'recover_killmail_day',
         "build_killmail_rankings",
@@ -1062,3 +1071,15 @@ def stop_abyssal_repricing():
     except OSError as exc:
         raise JobError('job_stop_failed:reprice_abyssal_killmails') from exc
     return True, 'stop_requested'
+
+
+def run_combat_support_job():
+    from .combat_timeline import check_writing, Maintenance
+    try:
+        check_writing()
+    except Maintenance as exc:
+        raise JobError('maintenance_active') from exc
+    job = get_job('synchronize_combat_logs')
+    if job['type'] != 'combat_support':
+        raise JobError('job_type_mismatch:synchronize_combat_logs')
+    return _start_process(job, list(job['command']))

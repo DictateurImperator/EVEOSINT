@@ -687,6 +687,8 @@ def weekly_steps():
             "rankings",
             [py, str(SCRIPT_DIR / "build_killmail_rankings.py"), "--incremental-only"],
         ),
+        step("combat_support", "Combat logs · Synchronize killmails and support", "combat",
+             [py, str(SCRIPT_DIR / "recalculate_combat_support.py")]),
     ]
 
 

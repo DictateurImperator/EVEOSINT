@@ -56,7 +56,13 @@
           </div>
         </div>
 
-        {% if job.type == "population_alliances_init" %}
+        {% if job.type == "combat_support" %}
+          <p class="muted-line small">Match uploaded combat logs to known killmails, then calculate healing, capacitor support, assists and victim activity. Runs automatically at the end of the daily pipeline. Collection only stores uploads; it never triggers this calculation.</p>
+          <form method="post" action="/admin/jobs/combat-support/run" class="mb-3">
+            <button type="submit" class="btn btn-primary" {% if not job.enabled or job.running or 'admin.jobs.run' not in user.permissions %}disabled{% endif %}>Synchronize combat logs</button>
+          </form>
+          <a href="/admin/debug?tab=combat">Open Combat logs · Debug</a>
+        {% elif job.type == "population_alliances_init" %}
           <div class="small muted-line mb-3">
             Initialise l’historique des alliances DOTLAN dans le schéma <code>population</code>.
             Le job est reprenable et limite DOTLAN à une requête toutes les 3 secondes.

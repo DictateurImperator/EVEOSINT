@@ -59,7 +59,7 @@ def page_key(url):
         segments = path.split('/')
         # A public group link is a capability: never put it into traffic records.
         path = '/groups/group-' + sha256(segments[2].encode()).hexdigest()[:12]
-    elif path not in ('/', '/read', '/compute', '/search'):
+    elif path not in ('/', '/read', '/compute', '/search', '/downloads'):
         # Use the real public route resolver instead of a second, incomplete
         # route vocabulary. Resolving a path performs no DB query or rendering.
         from .public_pages import resolve

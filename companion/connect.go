@@ -22,6 +22,7 @@ type Desktop struct {
 	authBusy                           bool
 	authCancel                         context.CancelFunc
 	authGeneration                     uint64
+	updateRequired                     bool
 }
 type savedSettings struct {
 	Folder    string     `json:"folder"`

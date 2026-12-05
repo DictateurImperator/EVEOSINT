@@ -27,6 +27,7 @@ type SSOCredential struct {
 	Characters []SSOCharacter `json:"characters"`
 }
 type SSOView struct {
+	UpdateRequired  bool
 	Connected, Busy bool
 	Message         string
 	Characters      []SSOCharacter
@@ -51,7 +52,8 @@ func ssoJSON(ctx context.Context, site, path, token string, body interface{}, de
 		return e
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "EVEOSINT-Companion/019")
+	req.Header.Set("User-Agent", "EVEOSINT-Companion/"+companionVersion)
+	req.Header.Set(companionVersionHeader, companionVersion)
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
@@ -62,6 +64,9 @@ func ssoJSON(ctx context.Context, site, path, token string, body interface{}, de
 		return fmt.Errorf("Cannot reach EVEOSINT")
 	}
 	defer response.Body.Close()
+	if response.StatusCode == http.StatusUpgradeRequired {
+		return updateError(response)
+	}
 	if response.StatusCode != 200 {
 		return fmt.Errorf("EVEOSINT HTTP %d", response.StatusCode)
 	}
@@ -85,7 +90,7 @@ func (d *Desktop) loadSSO() {
 func (d *Desktop) ssoView() SSOView {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return SSOView{Connected: d.token != "", Busy: d.authBusy, Message: d.message, Characters: append([]SSOCharacter{}, d.authorized...)}
+	return SSOView{UpdateRequired: d.updateRequired, Connected: d.token != "", Busy: d.authBusy, Message: d.message, Characters: append([]SSOCharacter{}, d.authorized...)}
 }
 func (d *Desktop) connectSSO() {
 	d.mu.Lock()
@@ -116,6 +121,7 @@ func (d *Desktop) connectSSO() {
 				e = saveFile(filepath.Join(d.root, "sso-session.bin"), raw)
 			}
 		}
+		d.updateRequired = isUpdateRequired(e)
 		d.authBusy = false
 		d.authCancel = nil
 		if e != nil {

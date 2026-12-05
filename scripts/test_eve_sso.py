@@ -96,7 +96,7 @@ class SSODatabaseTests(unittest.TestCase):
         def post(client,records,path='/collector/combat-events'):
             body=base.encoded(records,path.endswith('death-summaries'))
             return client.post(path,content=body,headers={'Authorization':'Bearer '+token,'Idempotency-Key':hashlib.sha256(body).hexdigest()})
-        with TestClient(app) as client:
+        with TestClient(app,headers={'X-EVEOSINT-Companion-Version':'020'}) as client:
             self.assertEqual(post(client,[original,bad]).status_code,403)
             self.assertEqual(self.rows('SELECT count(*) FROM devencour.raw_events'),[(0,)])
             self.assertEqual(post(client,[original]).status_code,200)
@@ -112,7 +112,7 @@ class SSODatabaseTests(unittest.TestCase):
     def test_browser_state_cookie_and_proof_bind_the_device(self):
         app=FastAPI();app.include_router(auth_routes.router)
         proof=secrets.token_urlsafe(32)
-        with TestClient(app,base_url=sso.ORIGIN) as client:
+        with TestClient(app,base_url=sso.ORIGIN,headers={'X-EVEOSINT-Companion-Version':'020'}) as client:
             self.assertEqual(client.post('/collector/auth/start',json={'proof_digest':123}).status_code,400)
             r=client.post('/collector/auth/start',json={'proof_digest':sso.digest(proof)})
             self.assertEqual(r.status_code,200);state=r.json()['state']

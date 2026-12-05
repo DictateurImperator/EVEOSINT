@@ -8,6 +8,7 @@ from .main_objects import templates
 from . import combat_timeline as store
 from . import combat_killmail_links as links
 from .eve_sso import authorize_records, InvalidAuth
+from .companion_release import require_version, metadata as companion_metadata
 
 router = APIRouter()
 
@@ -101,10 +102,12 @@ async def collector_status(request: Request):
     auth=request.headers.get('authorization','')
     owner=await run_in_threadpool(active_collector,auth[7:]) if auth.startswith('Bearer ') else None
     if owner is None: raise HTTPException(401)
+    upgrade=require_version(request)
+    if upgrade is not None: return upgrade
     requests=await run_in_threadpool(store.replay_requests,owner)
     from .eve_sso import characters
     allowed=await run_in_threadpool(characters,owner)
-    return JSONResponse({'version':2,'status':'ready','characters':allowed,'replay_requests':requests},headers={'Cache-Control':'no-store'})
+    return JSONResponse({'version':2,'status':'ready','characters':allowed,'replay_requests':requests,**companion_metadata()},headers={'Cache-Control':'no-store'})
 
 
 @router.post('/collector/combat-events')
@@ -115,6 +118,8 @@ async def collect(request: Request):
     if not auth.startswith('Bearer '): raise HTTPException(401)
     owner=await run_in_threadpool(active_collector, auth[7:])
     if owner is None: raise HTTPException(401)
+    upgrade=require_version(request)
+    if upgrade is not None: return upgrade
     body=bytearray()
     encoding=request.headers.get('content-encoding','identity').lower()
     if encoding not in ('identity','gzip'): raise HTTPException(415)

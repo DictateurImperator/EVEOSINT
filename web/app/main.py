@@ -34,6 +34,7 @@ from .routes_admin_system import router as admin_system_router
 from .routes_admin_update_pipeline import router as admin_update_pipeline_router
 from .routes_admin_users import router as admin_users_router
 from .routes_entities import router as entities_router
+from .routes_downloads import router as downloads_router
 from .routes_home import router as home_router
 from .routes_login import router as login_router
 from .routes_map_economy import router as map_economy_router
@@ -266,6 +267,7 @@ def startup():
 
 app.include_router(login_router)
 app.include_router(home_router)
+app.include_router(downloads_router)
 app.include_router(account_router)
 app.include_router(killmail_generator_router)
 app.include_router(combat_timeline_router)

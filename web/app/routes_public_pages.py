@@ -156,7 +156,8 @@ def _public_layout(request, policy=None, target=None):
     user = require_login(request)
     raw_policy=policy or {}
     policy=public.effective_policy(raw_policy)
-    navigation=[dict(label='Home',href='/public',active=target is None)]
+    downloads_active=request.url.path in ('/downloads','/public/downloads')
+    navigation=[dict(label='Home',href='/public',active=target is None and not downloads_active)]
     entities=public.entity_navigation(raw_policy)
     if entities:navigation.append(dict(label='EntitiesINTEL',href='/public/entities'))
     for key,label in (('superintel','SuperINTEL'),('killboard','Killboard'),('tools','Tools'),('leaderboard','Leaderboard')):
@@ -168,7 +169,8 @@ def _public_layout(request, policy=None, target=None):
         elif key=='leaderboard':url='/leaderboard'+('' if page['tabs'][0]=='character' else '?kind='+page['tabs'][0])
         else:url='/superintel'+('' if page['tabs'][0]=='dashboard' else '/'+page['tabs'][0])
         navigation.append(dict(label=label,href='/public'+url))
-    order={label:index for index,label in enumerate(('Home','SuperINTEL','EntitiesINTEL','Killboard','Tools','Leaderboard'))}
+    navigation.append(dict(label='Downloads',href='/public/downloads',active=downloads_active))
+    order={label:index for index,label in enumerate(('Home','SuperINTEL','EntitiesINTEL','Killboard','Tools','Leaderboard','Downloads'))}
     navigation.sort(key=lambda item:order[item['label']])
     is_entities=target and (target.tab=='index' or target.key in ('map','ship'))
     is_profile=target and target.entity_id and target.key in public.ENTITY_INDEX_KEYS.values()

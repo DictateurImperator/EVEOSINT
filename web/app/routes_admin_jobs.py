@@ -24,6 +24,7 @@ from .jobs import (
     run_character_skill_inference_job,
     run_sovereignty_esi_job,
     run_sde_job,
+    run_combat_support_job,
     run_killmail_forensics_setup_job,
     run_forensics_analysis_job,
 )
@@ -504,3 +505,20 @@ def admin_abyssal_repricing_status(request: Request):
     if not user: return JSONResponse({'error':'login_required'},status_code=401)
     if not has_permission(user,'admin.jobs.view'): return JSONResponse({'error':'forbidden'},status_code=403)
     return JSONResponse(abyssal_repricing_progress(),headers={'Cache-Control':'no-store'})
+
+
+@router.post('/admin/jobs/combat-support/run')
+def run_combat_support(request: Request):
+    user = require_login(request)
+    redirect = require_permission_or_redirect(user, 'admin.jobs.run')
+    if redirect:
+        return redirect
+    try:
+        ok, message = run_combat_support_job()
+    except JobError as exc:
+        audit_log(request, 'admin_job_run_failed', user_id=user['id'], username=user['username'],
+                  target_type='job', target_id='synchronize_combat_logs', details=str(exc))
+        return _error_redirect(exc)
+    audit_log(request, 'admin_job_run', user_id=user['id'], username=user['username'],
+              target_type='job', target_id='synchronize_combat_logs', details=message)
+    return RedirectResponse('/admin/jobs?success=job_started' if ok else '/admin/jobs?error=job_failed', 302)

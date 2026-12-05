@@ -41,16 +41,29 @@ def start():
 
 def _background():
     try:
-        from .combat_killmail_links import refresh
-        if not refresh(force=True):
-            raise RuntimeError('Killmail matching is already running')
-        result = recalculate()
+        result = synchronize()
         progress(status='finished', **result)
     except store.Maintenance:
         progress(status='paused', message='Maintenance: run recalculation again when ready.')
     except Exception:
         log.exception('Deferred combat support calculation failed')
         progress(status='error', message='Support recalculation failed; stored observations remain available.')
+
+
+def synchronize(date_from=None, date_to=None):
+    """One entry point for Debug, Jobs and the daily pipeline; never intake."""
+    store.check_writing()
+    # The session lock covers matching AND calculation across all processes.
+    # Closing this dedicated connection releases it, including on failure.
+    with store.connection() as conn, conn.cursor() as cur:
+        cur.execute('SELECT pg_try_advisory_lock(17320617,2)')
+        if not cur.fetchone()[0]:
+            raise RuntimeError('Combat synchronization is already running')
+        conn.commit()
+        from .combat_killmail_links import refresh
+        if not refresh(force=True):
+            raise RuntimeError('Killmail matching is already running')
+        return recalculate(date_from, date_to)
 
 
 def actor_key(actor):

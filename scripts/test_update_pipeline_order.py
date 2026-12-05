@@ -43,9 +43,10 @@ class DailyPipelineTests(unittest.TestCase):
         steps = pipeline.weekly_steps()
         self.assertEqual(result, 0)
         self.assertEqual(executed, [step['id'] for step in steps])
-        self.assertEqual(executed[-4:], ['killmail_missing_prices', 'killmail_missing_values', 'killmail_price_recovery', 'killmail_rankings'])
-        self.assertEqual(steps[-4]['command'][-2:], ['--refresh-days', '0'])
-        self.assertEqual(steps[-1]['command'][-1], '--incremental-only')
+        self.assertEqual(executed[-5:], ['killmail_missing_prices', 'killmail_missing_values', 'killmail_price_recovery', 'killmail_rankings', 'combat_support'])
+        self.assertEqual(steps[-5]['command'][-2:], ['--refresh-days', '0'])
+        self.assertEqual(steps[-2]['command'][-1], '--incremental-only')
+        self.assertEqual(Path(steps[-1]['command'][1]).name, 'recalculate_combat_support.py')
         self.assertEqual(len(steps[1]['command']), 2)  # All imported history; no date limits.
         self.assertEqual(state['scheduled_time'], '14:30')
 
@@ -71,6 +72,17 @@ class DailyPipelineTests(unittest.TestCase):
         self.assertEqual(result, 1)
         self.assertEqual(executed[-1], 'killmail_missing_values')
         self.assertNotIn('killmail_price_recovery', executed)
+
+    def test_rankings_failure_does_not_start_combat_sync(self):
+        result, executed, _ = self.run_mock_pipeline(fail='killmail_rankings')
+        self.assertEqual(result,1)
+        self.assertNotIn('combat_support',executed)
+
+    def test_combat_failure_is_reported_by_pipeline(self):
+        result, executed, state = self.run_mock_pipeline(fail='combat_support')
+        self.assertEqual(result,1)
+        self.assertEqual(executed[-1],'combat_support')
+        self.assertEqual(state['pipeline_status'],'failed')
 
     def test_timer_uses_paris_timezone(self):
         timer = (Path(__file__).resolve().parents[1] / 'deploy/eveosint-update.timer').read_text()

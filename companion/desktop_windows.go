@@ -152,6 +152,10 @@ func (n *nativeWindow) activate(id string) {
 		return
 	}
 	switch id {
+	case "companion_update":
+		if err := openSSOBrowser(companionDownloadPage); err != nil {
+			n.view.Error = err.Error()
+		}
 	case "sso_connect":
 		n.desktop.connectSSO()
 	case "sso_disconnect":
@@ -547,7 +551,7 @@ func runDesktop(d *Desktop) error {
 	}()
 	instance, _, _ := kernel32.NewProc("GetModuleHandleW").Call(0)
 	n.icon = nativeIcon()
-	className := wide("EVEOSINTCompanionNative019")
+	className := wide("EVEOSINTCompanionNative" + companionVersion)
 	cls := winClass{Proc: syscall.NewCallback(nativeProcedure), Instance: instance, Icon: n.icon, SmallIcon: n.icon, Cursor: callUser("LoadCursorW", 0, 32512), Name: className}
 	cls.Size = uint32(unsafe.Sizeof(cls))
 	atom, _, e := user32.NewProc("RegisterClassExW").Call(uintptr(unsafe.Pointer(&cls)))
@@ -562,7 +566,7 @@ func runDesktop(d *Desktop) error {
 		height = int32(min(int(height), int(work.Bottom-work.Top)-24))
 	}
 	x, y := work.Left+(work.Right-work.Left-width)/2, work.Top+(work.Bottom-work.Top-height)/2
-	hwnd, _, e := user32.NewProc("CreateWindowExW").Call(0x40000, uintptr(unsafe.Pointer(className)), uintptr(unsafe.Pointer(wide("EVEOSINT Companion · Combat logs · 019"))), 0x00CF0000, uintptr(x), uintptr(y), uintptr(width), uintptr(height), 0, 0, instance, 0)
+	hwnd, _, e := user32.NewProc("CreateWindowExW").Call(0x40000, uintptr(unsafe.Pointer(className)), uintptr(unsafe.Pointer(wide("EVEOSINT Companion · Combat logs · "+companionVersion))), 0x00CF0000, uintptr(x), uintptr(y), uintptr(width), uintptr(height), 0, 0, instance, 0)
 	if hwnd == 0 {
 		return fmt.Errorf("window creation failed: %v", e)
 	}

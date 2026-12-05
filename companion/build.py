@@ -7,12 +7,13 @@ import argparse
 import gzip
 import hashlib
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
 
 ROOT = Path(__file__).resolve().parent
-VERSION = '019'
+VERSION = re.search(r'const companionVersion = "([0-9]{3})"', (ROOT / 'version.go').read_text()).group(1)
 
 
 def executable(value):

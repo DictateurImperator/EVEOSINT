@@ -180,7 +180,8 @@ func authorized(ctx context.Context, c Config, method, path string, body io.Read
 		return nil, e
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Token)
-	req.Header.Set("User-Agent", "EVEOSINT-LogReader/019")
+	req.Header.Set("User-Agent", "EVEOSINT-Companion/"+companionVersion)
+	req.Header.Set(companionVersionHeader, companionVersion)
 	return req, nil
 }
 func ready(ctx context.Context, client *http.Client, c Config) error {
@@ -193,6 +194,9 @@ func ready(ctx context.Context, client *http.Client, c Config) error {
 		return fmt.Errorf("site unavailable: %v", e)
 	}
 	defer res.Body.Close()
+	if res.StatusCode == http.StatusUpgradeRequired {
+		return updateError(res)
+	}
 	if res.StatusCode == 503 {
 		return fmt.Errorf("maintenance: lecture et envoi suspendus; reprise automatique")
 	}
@@ -249,6 +253,9 @@ func send(ctx context.Context, client *http.Client, c Config, u Upload) error {
 		return fmt.Errorf("site unavailable: %v", e)
 	}
 	defer res.Body.Close()
+	if res.StatusCode == http.StatusUpgradeRequired {
+		return updateError(res)
+	}
 	if res.StatusCode == 503 {
 		return fmt.Errorf("maintenance: lecture et envoi suspendus; données conservées")
 	}
@@ -351,7 +358,12 @@ func (r *Reader) watch(ctx context.Context, c Config) {
 		if err := ready(ctx, client, c); err != nil {
 			r.mu.Lock()
 			r.status.UploadError = err.Error()
+			r.status.UpdateRequired = isUpdateRequired(err)
 			r.mu.Unlock()
+			if isUpdateRequired(err) {
+				<-ctx.Done()
+				return
+			}
 			if !waitRetry(ctx, 5*time.Second) {
 				return
 			}
@@ -359,6 +371,7 @@ func (r *Reader) watch(ctx context.Context, c Config) {
 		}
 		r.mu.Lock()
 		r.status.UploadError = ""
+		r.status.UpdateRequired = false
 		r.mu.Unlock()
 		if pending != nil {
 			failed := false
@@ -390,7 +403,12 @@ func (r *Reader) watch(ctx context.Context, c Config) {
 				if err := send(ctx, client, c, *u); err != nil {
 					r.mu.Lock()
 					r.status.UploadError = err.Error()
+					r.status.UpdateRequired = isUpdateRequired(err)
 					r.mu.Unlock()
+					if isUpdateRequired(err) {
+						<-ctx.Done()
+						return
+					}
 					failed = true
 					break
 				}
@@ -491,7 +509,12 @@ func (r *Reader) watch(ctx context.Context, c Config) {
 			if err = ready(ctx, client, c); err != nil {
 				r.mu.Lock()
 				r.status.UploadError = err.Error()
+				r.status.UpdateRequired = isUpdateRequired(err)
 				r.mu.Unlock()
+				if isUpdateRequired(err) {
+					<-ctx.Done()
+					return
+				}
 				break
 			}
 			if !ok {
@@ -634,7 +657,7 @@ func (r *Reader) start(c Config) error {
 		return e
 	}
 	if !regexp.MustCompile(`^evc_[A-Za-z0-9_-]{43}$`).MatchString(c.Token) {
-		return fmt.Errorf("invalid bundled token")
+		return fmt.Errorf("invalid collector session")
 	}
 	st, e := os.Stat(c.Folder)
 	if e != nil || !st.IsDir() || !strings.EqualFold(filepath.Base(filepath.Clean(c.Folder)), "Gamelogs") {
@@ -679,6 +702,7 @@ func (r *Reader) start(c Config) error {
 	r.status.Running = true
 	r.status.ReadError = ""
 	r.status.UploadError = ""
+	r.status.UpdateRequired = false
 	r.wg.Add(1)
 	go r.watch(ctx, c)
 	return nil

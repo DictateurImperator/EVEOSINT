@@ -40,16 +40,17 @@ type Position struct {
 	Encoding    string `json:"encoding"`
 }
 type Status struct {
-	Running     bool                   `json:"running"`
-	Read        int64                  `json:"read"`
-	Uploaded    int64                  `json:"uploaded"`
-	Pending     int                    `json:"pending"`
-	ReadError   string                 `json:"read_error"`
-	UploadError string                 `json:"upload_error"`
-	Current     string                 `json:"current"`
-	Recent      []Event                `json:"recent"`
-	Characters  map[string]int64       `json:"characters"`
-	Meters      map[string]CombatMeter `json:"-"`
+	UpdateRequired bool                   `json:"update_required"`
+	Running        bool                   `json:"running"`
+	Read           int64                  `json:"read"`
+	Uploaded       int64                  `json:"uploaded"`
+	Pending        int                    `json:"pending"`
+	ReadError      string                 `json:"read_error"`
+	UploadError    string                 `json:"upload_error"`
+	Current        string                 `json:"current"`
+	Recent         []Event                `json:"recent"`
+	Characters     map[string]int64       `json:"characters"`
+	Meters         map[string]CombatMeter `json:"-"`
 }
 type Reader struct {
 	mu     sync.Mutex
