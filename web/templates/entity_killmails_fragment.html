@@ -90,6 +90,12 @@
     <button type="button" class="btn btn-sm {% if current_participation == 'losses' %}btn-danger{% else %}btn-outline-danger{% endif %}" data-killmail-participation="losses">VICTIM</button>
     <button type="button" class="btn btn-sm {% if current_participation == 'both' %}btn-primary{% else %}btn-outline-primary{% endif %}" data-killmail-participation="both">ALL</button>
   </div>
+  {% if killmail_page.character_id %}
+  <label class="form-check d-flex align-items-center gap-2 mb-3">
+    <input type="checkbox" class="form-check-input m-0" data-killmail-include-assist{% if killmail_page.include_assist %} checked{% endif %}>
+    <span>Include assist</span>
+  </label>
+  {% endif %}
   {% endif %}
 
   {% if pagination and not pagination.progressive %}
@@ -138,12 +144,13 @@
           {% for group in groups %}
             <tr class="killmail-date-row" data-killmail-date="{{ group.date }}"><td colspan="{{ 7 if killmail_selectable else 6 }}">{{ group.date }}</td></tr>
             {% for km in group["items"] %}
-            <tr class="{% if km.is_loss %}killmail-row-loss{% else %}killmail-row-kill{% endif %}">
+            {% set row_side = 'loss' if km.is_loss else ('kill' if km.is_kill or not km.is_assist else km.side) %}
+            <tr class="killmail-row-{{ row_side|replace('_', '-') }}">
               {% if killmail_selectable %}
               <td><input type="checkbox" class="form-check-input" data-forensics-ref="{{ km.selection_ref|tojson|forceescape }}" aria-label="Select hidden killmail at {{ km.killmail_time.isoformat() }} (MER {{ km.source_month }}, row {{ km.source_row }})"></td>
               {% endif %}
               <td class="killmail-time-cell">
-                <span class="killmail-status {% if km.is_loss %}killmail-status-loss{% else %}killmail-status-kill{% endif %}">{% if km.is_loss %}✖{% else %}✔{% endif %}</span>
+                <span class="killmail-status killmail-status-{{ row_side|replace('_', '-') }}">{% if km.is_loss %}✖{% elif km.is_assist %}✚{% else %}✔{% endif %}</span>
                 <span>{{ km.time_label }}</span>
                 {% if km.source_tag %}
                   {% if km.tag_url %}
@@ -208,6 +215,13 @@
                   {% else %}
                   <span class="muted-line">No pilot data</span>
                   {% endif %}
+                {% elif km.is_assist %}
+                <div class="killmail-damage">
+                  <div class="killmail-damage-main">{{ 'Victim support' if km.side == 'defense_assist' else 'Kill assist' }}</div>
+                  {% if km.support.ship %}<div class="muted-line">{{ km.support.ship }}</div>{% endif %}
+                  {% if km.support.healing_hp %}<div>{{ "{:,}".format(km.support.healing_hp) }} HP</div>{% endif %}
+                  {% if km.support.capacitor_gj %}<div>{{ "{:,}".format(km.support.capacitor_gj) }} GJ</div>{% endif %}
+                </div>
                 {% elif km.is_kill %}
                 <div class="killmail-pilot-box">
                   <div class="killmail-pilot-icons">

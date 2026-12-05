@@ -198,6 +198,10 @@
   .killmail-row-loss {
     background: rgba(120, 0, 0, 0.42);
   }
+  .killmail-row-defense-assist { background:rgba(166,84,0,.38); }
+  .killmail-row-assist { background:rgba(0,77,145,.38); }
+  .killmail-status-defense-assist { color:#fdba74; }
+  .killmail-status-assist { color:#93c5fd; }
   .killmail-time-cell {
     white-space: nowrap;
     width: 86px;
@@ -736,7 +740,7 @@
         killmailMode = linkedParams.get('mode');
       }
       [
-        'participation','date_from','date_to','datetime_from','datetime_to',
+        'participation','include_assist','date_from','date_to','datetime_from','datetime_to',
         'affiliation_corporation_ids','affiliation_alliance_ids',
         'involved_corporation_ids','involved_alliance_ids','involved_role',
         'type_ids','type_role','module_type_ids',
@@ -794,7 +798,7 @@
       }
 
       function rowCount(container) {
-        return container.querySelectorAll('.killmail-row-kill, .killmail-row-loss').length;
+        return container.querySelectorAll('.killmail-row-kill, .killmail-row-loss, .killmail-row-assist, .killmail-row-defense-assist').length;
       }
 
       function progressiveMeta(container) {
@@ -845,7 +849,7 @@
           return;
         }
 
-        var hadKillRows = !!currentBody.querySelector('.killmail-row-kill, .killmail-row-loss');
+        var hadKillRows = !!currentBody.querySelector('.killmail-row-kill, .killmail-row-loss, .killmail-row-assist, .killmail-row-defense-assist');
         var emptyRow = currentBody.querySelector('.killmail-empty-result');
         if (emptyRow) emptyRow.remove();
         if (hadKillRows) {
@@ -977,6 +981,13 @@
         }
       }
 
+      root.addEventListener('change', function (event) {
+        if (!event.target.matches('[data-killmail-include-assist]')) return;
+        if (event.target.checked) advancedParams.set('include_assist', '1');
+        else advancedParams.delete('include_assist');
+        reloadKillboard();
+      });
+
       root.addEventListener('click', function (event) {
         var modeTarget = event.target.closest ? event.target.closest('[data-killmail-mode]') : null;
         if (modeTarget && root.contains(modeTarget)) {
@@ -1018,10 +1029,12 @@
       if (filterRoot) {
         filterRoot.addEventListener('killboard:apply', function(event){
           var participation = advancedParams.get('participation');
+          var includeAssist = advancedParams.get('include_assist');
           advancedParams = new URLSearchParams(
             event.detail && event.detail.params ? event.detail.params.toString() : ''
           );
           if (participation) advancedParams.set('participation', participation);
+          if (includeAssist) advancedParams.set('include_assist', includeAssist);
           reloadKillboard();
         });
       }

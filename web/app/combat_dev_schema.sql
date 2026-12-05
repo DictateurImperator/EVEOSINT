@@ -39,6 +39,10 @@ CREATE TABLE IF NOT EXISTS devencour.killmail_support (
  calculated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  PRIMARY KEY(killmail_id,side,resource,supporter_key)
 );
+-- Profile killboards find compact support by explicit ID or the logged peer name.
+CREATE INDEX IF NOT EXISTS killmail_support_character ON devencour.killmail_support((source->>'character_id'));
+CREATE INDEX IF NOT EXISTS killmail_support_name ON devencour.killmail_support(lower(source->>'name'))
+ WHERE NULLIF(source->>'character_id','') IS NULL;
 -- Recovery for known losses without a client death signal. Separate from both
 -- original KMs and transmitted summaries; retained after raw-event cleanup.
 CREATE TABLE IF NOT EXISTS devencour.killmail_activity (

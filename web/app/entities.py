@@ -1359,6 +1359,7 @@ def _normalize_killmail_filters(filters):
 
     result = {
         "participation": scalar("participation", {"both", "kills", "losses"}, "both"),
+        "include_assist": scalar("include_assist", {"0", "1", "False", "True"}, "0") in {"1", "True"},
         "date_from": parsed_date("date_from"),
         "date_to": parsed_date("date_to"),
         "datetime_from": parsed_datetime("datetime_from"),
@@ -1395,6 +1396,7 @@ def _normalize_killmail_filters(filters):
         raise EntityError("killmail_filter_datetime_range_invalid")
     result["active"] = bool(
         result["participation"] != "both"
+        or result["include_assist"]
         or result["date_from"]
         or result["date_to"]
         or result["datetime_from"]
@@ -1748,7 +1750,7 @@ def _type_only_entity_killmail_page_entries(conn, entity_type, entity_id, page, 
         return None
 
     type_ids = filters.get("type_ids") or []
-    if not type_ids or filters.get("type_role") != "both":
+    if not type_ids or filters.get("type_role") != "both" or filters.get("include_assist"):
         return None
 
     # This optimized path must preserve the normal "type filter only" semantics.
@@ -2052,6 +2054,33 @@ def _progressive_context_pagination(filters, per_page, has_next=False):
     }
 
 
+# Display priority for a single KM: victim, attacker, victim support, kill assist.
+_ASSIST_SIDE_ORDER = "CASE side WHEN 'loss' THEN 0 WHEN 'kill' THEN 1 WHEN 'defense_assist' THEN 2 ELSE 3 END"
+
+
+def _character_support_predicate(character_id):
+    # Some peer log lines contain a name only. An explicit peer ID takes precedence.
+    return ("(s.source->>'character_id'=%s OR (NULLIF(s.source->>'character_id','') IS NULL "
+            "AND lower(s.source->>'name')=(SELECT lower(name) FROM entities.characters WHERE character_id=%s)))",
+            [str(character_id), int(character_id)])
+
+
+def _character_support_select(conn, character_id, filters, relation):
+    if not filters.get("include_assist") or not _table_exists(conn, "devencour", "killmail_support"):
+        return "", []
+    predicate, params = _character_support_predicate(character_id)
+    clauses = [predicate]
+    for kind in ("corporation", "alliance"):
+        ids = filters.get("affiliation_"+kind+"_ids")
+        if ids:
+            clauses.append(f"EXISTS (SELECT 1 FROM entities.{kind}s a WHERE a.{kind}_id=ANY(%s) "
+                           f"AND (a.name=s.source->>'{kind}' OR a.ticker=s.source->>'{kind}'))")
+            params.append(ids)
+    return (f"SELECT CASE s.side WHEN 'defense' THEN 'defense_assist' ELSE 'assist' END AS side, "
+            f"km.killmail_id,km.killmail_time FROM devencour.killmail_support s "
+            f"JOIN {relation} km ON km.killmail_id=s.killmail_id WHERE " + " AND ".join(clauses), params)
+
+
 def _filtered_entity_killmail_month_entries(
     conn,
     entity_type,
@@ -2158,16 +2187,23 @@ def _filtered_entity_killmail_month_entries(
         )
         base_params.extend(scope["attacker_params"])
 
+    include_assist = scope["entity_type"] == "character" and filters.get("include_assist")
+    if include_assist:
+        support_sql, support_params = _character_support_select(conn, entity_id, filters, killmail_relation)
+        if support_sql:
+            base_selects.append(support_sql)
+            base_params.extend(support_params)
     preferred_side = "kill" if scope["prefer_kill"] else "loss"
+    side_order = _ASSIST_SIDE_ORDER if include_assist else f"CASE WHEN side = '{preferred_side}' THEN 0 ELSE 1 END"
 
     clauses = []
     params = list(base_params)
 
     if scope["entity_type"] != "system":
         if filters["participation"] == "kills":
-            clauses.append("base.side = 'kill'")
+            clauses.append("base.side IN ('kill','assist')" if include_assist else "base.side = 'kill'")
         elif filters["participation"] == "losses":
-            clauses.append("base.side = 'loss'")
+            clauses.append("base.side IN ('loss','defense_assist')" if include_assist else "base.side = 'loss'")
 
     if filters.get("date_from"):
         clauses.append("base.killmail_time >= %s::date")
@@ -2231,6 +2267,9 @@ def _filtered_entity_killmail_month_entries(
             int(entity_id),
             filters["affiliation_alliance_ids"],
         ])
+
+    if include_assist and (filters["affiliation_corporation_ids"] or filters["affiliation_alliance_ids"]):
+        clauses = ["("+clause+" OR base.side IN ('assist','defense_assist'))" if 'owna.' in clause else clause for clause in clauses]
 
     def involved_clause(kind, values):
         victim = f"km.victim_{kind}_id = ANY(%s)"
@@ -2313,7 +2352,7 @@ def _filtered_entity_killmail_month_entries(
             FROM base_rows
             ORDER BY
                 killmail_id,
-                CASE WHEN side = '{preferred_side}' THEN 0 ELSE 1 END
+                {side_order}
         )
         SELECT
             base.side,
@@ -2478,17 +2517,23 @@ def _filtered_entity_killmail_page_entries(conn, entity_type, entity_id, page, p
     else:
         raise EntityError("entity_type_invalid")
 
+    include_assist = entity_type == "character" and filters.get("include_assist")
+    support_sql, support_params = ("", [])
+    if include_assist:
+        support_sql, support_params = _character_support_select(conn, entity_id, filters, "rawkm.killmails")
+    support_union = " UNION ALL " + support_sql if support_sql else ""
+
     page = max(1, int(page or 1))
     per_page = max(1, min(100, int(per_page or 100)))
     offset = (page - 1) * per_page
-    params = list(base_params)
+    params = list(base_params) + support_params
     clauses = []
 
     if entity_type != "system":
         if filters["participation"] == "kills":
-            clauses.append("base.side = 'kill'")
+            clauses.append("base.side IN ('kill','assist')" if include_assist else "base.side = 'kill'")
         elif filters["participation"] == "losses":
-            clauses.append("base.side = 'loss'")
+            clauses.append("base.side IN ('loss','defense_assist')" if include_assist else "base.side = 'loss'")
 
     if filters["date_from"]:
         clauses.append("base.killmail_time >= %s::date")
@@ -2510,6 +2555,9 @@ def _filtered_entity_killmail_page_entries(conn, entity_type, entity_id, page, p
         own_column = "character_id" if entity_type == "character" else "corporation_id"
         clauses.append(f"((base.side = 'loss' AND km.victim_alliance_id = ANY(%s)) OR (base.side = 'kill' AND EXISTS (SELECT 1 FROM rawkm.killmail_attackers owna WHERE owna.killmail_id = base.killmail_id AND owna.killmail_time = base.killmail_time AND owna.{own_column} = %s AND owna.alliance_id = ANY(%s))))")
         params.extend([filters["affiliation_alliance_ids"], entity_id, filters["affiliation_alliance_ids"]])
+
+    if include_assist and (filters["affiliation_corporation_ids"] or filters["affiliation_alliance_ids"]):
+        clauses = ["("+clause+" OR base.side IN ('assist','defense_assist'))" if 'owna.' in clause else clause for clause in clauses]
 
     def involved_clause(kind, values):
         victim = f"km.victim_{kind}_id = ANY(%s)"
@@ -2547,6 +2595,7 @@ def _filtered_entity_killmail_page_entries(conn, entity_type, entity_id, page, p
         filters["participation"] == "kills"
         or (filters["participation"] == "both" and entity_type == "ship")
     ) else "loss"
+    side_order = _ASSIST_SIDE_ORDER if include_assist else f"CASE WHEN side = '{preferred_side}' THEN 0 ELSE 1 END"
     query = f"""
         WITH base_rows AS (
             SELECT 'loss'::text AS side, km.killmail_id, km.killmail_time
@@ -2556,10 +2605,11 @@ def _filtered_entity_killmail_page_entries(conn, entity_type, entity_id, page, p
             SELECT 'kill'::text AS side, ka.killmail_id, ka.killmail_time
             FROM rawkm.killmail_attackers ka
             WHERE {attacker_scope_predicate}
+            {support_union}
         ), base AS (
             SELECT DISTINCT ON (killmail_id) side, killmail_id, killmail_time
             FROM base_rows
-            ORDER BY killmail_id, CASE WHEN side = '{preferred_side}' THEN 0 ELSE 1 END
+            ORDER BY killmail_id, {side_order}
         )
         SELECT base.side, base.killmail_id, base.killmail_time
         FROM base
@@ -2694,6 +2744,24 @@ def get_killmail_ship_options():
     )
 
 
+def _character_support_page_details(conn, character_id, killmails):
+    rows = [row for row in killmails if row.get('is_assist')]
+    if not rows:
+        return
+    predicate, params = _character_support_predicate(character_id)
+    with conn.cursor() as cur:
+        cur.execute("SELECT s.killmail_id,s.side,"
+                    "sum(s.amount) FILTER (WHERE s.resource='healing'),"
+                    "sum(s.amount) FILTER (WHERE s.resource='capacitor'),max(s.source->>'ship') "
+                    "FROM devencour.killmail_support s WHERE s.killmail_id=ANY(%s) AND " + predicate +
+                    " GROUP BY s.killmail_id,s.side", [[row['killmail_id'] for row in rows]] + params)
+        details = {(id, 'defense_assist' if side == 'defense' else 'assist'): dict(
+            healing_hp=int(hp or 0), capacitor_gj=int(gj or 0), ship=ship or '')
+            for id, side, hp, gj, ship in cur.fetchall()}
+    for row in rows:
+        row['support'] = details.get((row['killmail_id'], row['side']), {})
+
+
 def _character_killmails(conn, character_id, page=1, per_page=100, filters=None):
     timing_started = perf_counter()
     timing_marks = {}
@@ -2711,57 +2779,60 @@ def _character_killmails(conn, character_id, page=1, per_page=100, filters=None)
     offset = (page - 1) * per_page
     fetch_limit = offset + per_page + 1
 
-    try:
-        with conn.cursor() as cur:
-            cur.execute("SET LOCAL statement_timeout = '8000ms'")
+    loss_rows = []
+    attack_rows = []
+    if not normalized_filters["include_assist"]:
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SET LOCAL statement_timeout = '8000ms'")
 
-            losses_started = perf_counter()
-            cur.execute(
-                """
-                SELECT
-                    'loss'::text AS side,
-                    killmail_id,
-                    killmail_time
-                FROM rawkm.killmails
-                WHERE victim_character_id = %s
-                ORDER BY killmail_time DESC, killmail_id DESC
-                LIMIT %s
-                """,
-                (character_id, fetch_limit),
-            )
-            loss_rows = cur.fetchall()
-            timing_marks["loss_ids_ms"] = round((perf_counter() - losses_started) * 1000, 1)
-            timing_marks["loss_ids_rows"] = len(loss_rows)
+                losses_started = perf_counter()
+                cur.execute(
+                    """
+                    SELECT
+                        'loss'::text AS side,
+                        killmail_id,
+                        killmail_time
+                    FROM rawkm.killmails
+                    WHERE victim_character_id = %s
+                    ORDER BY killmail_time DESC, killmail_id DESC
+                    LIMIT %s
+                    """,
+                    (character_id, fetch_limit),
+                )
+                loss_rows = cur.fetchall()
+                timing_marks["loss_ids_ms"] = round((perf_counter() - losses_started) * 1000, 1)
+                timing_marks["loss_ids_rows"] = len(loss_rows)
 
-            attacks_started = perf_counter()
-            cur.execute(
-                """
-                SELECT
-                    'kill'::text AS side,
-                    killmail_id,
-                    killmail_time
-                FROM rawkm.killmail_attackers
-                WHERE character_id = %s
-                ORDER BY killmail_time DESC, killmail_id DESC
-                LIMIT %s
-                """,
-                (character_id, fetch_limit),
-            )
-            attack_rows = cur.fetchall()
-            timing_marks["attack_ids_ms"] = round((perf_counter() - attacks_started) * 1000, 1)
-            timing_marks["attack_ids_rows"] = len(attack_rows)
-    except QueryCanceled:
-        conn.rollback()
-        _timing_print(f"ENTITY_PROFILE_TIMING character_killmails character_id={character_id} timeout_stage=ids total_ms={round((perf_counter() - timing_started) * 1000, 1)} details={timing_marks}")
-        return [], {
-            "page": page,
-            "per_page": per_page,
-            "has_prev": page > 1,
-            "has_next": False,
-            "prev_page": page - 1 if page > 1 else 1,
-            "next_page": page,
-            "timed_out": True,
-        }
+                attacks_started = perf_counter()
+                cur.execute(
+                    """
+                    SELECT
+                        'kill'::text AS side,
+                        killmail_id,
+                        killmail_time
+                    FROM rawkm.killmail_attackers
+                    WHERE character_id = %s
+                    ORDER BY killmail_time DESC, killmail_id DESC
+                    LIMIT %s
+                    """,
+                    (character_id, fetch_limit),
+                )
+                attack_rows = cur.fetchall()
+                timing_marks["attack_ids_ms"] = round((perf_counter() - attacks_started) * 1000, 1)
+                timing_marks["attack_ids_rows"] = len(attack_rows)
+        except QueryCanceled:
+            conn.rollback()
+            _timing_print(f"ENTITY_PROFILE_TIMING character_killmails character_id={character_id} timeout_stage=ids total_ms={round((perf_counter() - timing_started) * 1000, 1)} details={timing_marks}")
+            return [], {
+                "page": page,
+                "per_page": per_page,
+                "has_prev": page > 1,
+                "has_next": False,
+                "prev_page": page - 1 if page > 1 else 1,
+                "next_page": page,
+                "timed_out": True,
+            }
 
     # Merge in Python to avoid a heavy UNION/JOIN over large partitioned tables.
     merge_started = perf_counter()
@@ -3164,6 +3235,7 @@ def _character_killmails(conn, character_id, page=1, per_page=100, filters=None)
             "side": side,
             "is_loss": side == "loss",
             "is_kill": side == "kill",
+            "is_assist": side in {"assist", "defense_assist"},
             "killmail_id": int(killmail_id),
             "killmail_time": killmail_time,
             "date_key": killmail_time.date().isoformat() if killmail_time else "Unknown date",
@@ -3221,7 +3293,8 @@ def _character_killmails(conn, character_id, page=1, per_page=100, filters=None)
             **_killmail_value_fields(values_by_km.get((int(killmail_id), killmail_time))),
         })
 
-    _add_entity_true_values(conn, 'character', character_id, killmails, values_by_km)
+    _character_support_page_details(conn, character_id, killmails)
+    _add_entity_true_values(conn, 'character', character_id, [row for row in killmails if not row['is_assist']], values_by_km)
     timing_marks["build_rows_ms"] = round((perf_counter() - build_started) * 1000, 1)
     timing_marks["total_ms"] = round((perf_counter() - timing_started) * 1000, 1)
     _timing_print(f"ENTITY_PROFILE_TIMING character_killmails character_id={character_id} page={page} per_page={per_page} details={timing_marks}")
@@ -3274,6 +3347,7 @@ def get_character_killmails_page(character_id, page=1, per_page=100, filters=Non
 
     return {
         "character_id": normalized_id,
+        "include_assist": _normalize_killmail_filters(filters)["include_assist"],
         "killmail_participation": _normalize_killmail_filters(filters)["participation"],
         "killmails": killmails,
         "killmail_groups": _group_killmails_by_date(killmails),

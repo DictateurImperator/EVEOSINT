@@ -6,6 +6,7 @@ def killmail_filters_from_request(request):
     query = request.query_params
     return {
         "participation": query.get("participation", "both"),
+        "include_assist": query.get("include_assist", "0"),
         "date_from": query.get("date_from"),
         "date_to": query.get("date_to"),
         "datetime_from": query.get("datetime_from"),

@@ -19,7 +19,7 @@ import time
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
 ROOT = Path(__file__).resolve().parents[2] / 'data' / 'public_pages'
-CACHE_VERSION = 4
+CACHE_VERSION = 5
 KILLMAIL_VIEW_VERSION = 2
 MAX_ENTRIES = 256
 MAX_BYTES = 64 * 1024 * 1024
@@ -206,7 +206,7 @@ def resolve(value):
     if key=='coalition' and selected=='history':
         allowed['history_view']=('members','coalitions')
     if selected == 'killboard':
-        allowed.update(mode=('api','hidden','total'), page=r'[1-9]\d{0,7}', participation=('both','kills','losses'),
+        allowed.update(include_assist=('0','1'), mode=('api','hidden','total'), page=r'[1-9]\d{0,7}', participation=('both','kills','losses'),
             date_from=r'20\d{2}-\d{2}-\d{2}', date_to=r'20\d{2}-\d{2}-\d{2}',
             datetime_from=r'[0-9TZ:+. -]{10,40}', datetime_to=r'[0-9TZ:+. -]{10,40}',
             scan_month=r'20\d{2}-\d{2}-01', scan_before=r'[0-9TZ:+. -]{10,40}', scan_row=r'\d{1,15}',
