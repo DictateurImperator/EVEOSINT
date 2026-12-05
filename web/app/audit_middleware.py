@@ -1,3 +1,4 @@
+from urllib.parse import parse_qsl, urlencode
 from .audit import audit_log
 from .auth import get_current_user
 
@@ -36,9 +37,17 @@ async def audit_page_view_middleware(request, call_next):
         user = get_current_user(request)
 
         if user:
-            details = request.url.path
+            # Keep the audit event, but never persist OAuth credentials.
+            target = request.url.path
+            if target.startswith('/auth/eve/device/start/'):
+                target = '/auth/eve/device/start/[redacted]'
+            details = target
             if request.url.query:
-                details = f"{details}?{request.url.query}"
+                query = request.url.query
+                if target.startswith('/auth/eve/'):
+                    query = urlencode([(key, '[redacted]' if key in {'code', 'state'} else value)
+                                       for key, value in parse_qsl(query, keep_blank_values=True)])
+                details = f"{details}?{query}"
 
             audit_log(
                 request,
@@ -46,7 +55,7 @@ async def audit_page_view_middleware(request, call_next):
                 user_id=user["id"],
                 username=user["username"],
                 target_type="page",
-                target_id=request.url.path,
+                target_id=target,
                 details=details,
             )
 

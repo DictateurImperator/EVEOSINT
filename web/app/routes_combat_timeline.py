@@ -1,14 +1,13 @@
 """Admin-only timeline and authenticated, bounded desktop collector intake."""
-from contextlib import closing
 import zlib
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
-from .auth import require_login, require_permission_or_redirect, get_user_permissions
-from .db import db
+from .auth import require_login, require_permission_or_redirect
 from .main_objects import templates
 from . import combat_timeline as store
 from . import combat_killmail_links as links
+from .eve_sso import authorize_records, InvalidAuth
 
 router = APIRouter()
 
@@ -29,13 +28,8 @@ def events(request: Request, observer: str='', kind: str='', before: str='', dat
 
 
 def active_collector(token):
-    owner=store.token_owner(token)
-    if owner is None: return None
-    with closing(db()) as conn:
-        with conn.cursor() as cur:
-            cur.execute('SELECT is_active FROM web.users WHERE id=%s',(owner,));row=cur.fetchone()
-    if not row or not row[0] or 'admin.jobs.run' not in get_user_permissions(owner): return None
-    return owner
+    from .eve_sso import session_owner
+    return session_owner(token, 'device')
 
 
 @router.get('/admin/debug/combat/killmails')
@@ -108,7 +102,9 @@ async def collector_status(request: Request):
     owner=await run_in_threadpool(active_collector,auth[7:]) if auth.startswith('Bearer ') else None
     if owner is None: raise HTTPException(401)
     requests=await run_in_threadpool(store.replay_requests,owner)
-    return JSONResponse({'version':2,'status':'ready','replay_requests':requests},headers={'Cache-Control':'no-store'})
+    from .eve_sso import characters
+    allowed=await run_in_threadpool(characters,owner)
+    return JSONResponse({'version':2,'status':'ready','characters':allowed,'replay_requests':requests},headers={'Cache-Control':'no-store'})
 
 
 @router.post('/collector/combat-events')
@@ -132,8 +128,10 @@ async def collect(request: Request):
             body.extend(decoder.decompress(chunk,store.MAX_BODY+1-len(body)) if decoder else chunk)
             if len(body)>store.MAX_BODY or (decoder and decoder.unconsumed_tail): raise HTTPException(413)
         if decoder and (not decoder.eof or decoder.unused_data): raise ValueError('Invalid gzip')
+        await run_in_threadpool(authorize_records,owner,bytes(body),request.url.path.endswith('/death-summaries'))
         ack=await run_in_threadpool(store.receive,owner,bytes(body),request.headers.get('idempotency-key',''),request.url.path.endswith('/death-summaries'))
     except store.Maintenance: return maintenance_response()
+    except InvalidAuth: raise HTTPException(403,'Character not authorized')
     except store.EventConflict: raise HTTPException(409,'Conflicting observation')
     except (ValueError,UnicodeError,zlib.error): raise HTTPException(422,'Invalid telemetry batch')
     return JSONResponse(ack,headers={'Cache-Control':'no-store'})

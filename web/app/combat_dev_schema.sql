@@ -66,3 +66,26 @@ CREATE TABLE IF NOT EXISTS devencour.collector_streams (
  events bigint NOT NULL DEFAULT 0, first_at timestamptz NOT NULL, last_at timestamptz NOT NULL,
  received_at timestamptz NOT NULL DEFAULT clock_timestamp(), PRIMARY KEY(owner,observer)
 );
+-- SSO Companion accounts are independent of privileged website users.
+CREATE SEQUENCE IF NOT EXISTS devencour.collector_account_seq;
+CREATE TABLE IF NOT EXISTS devencour.collector_accounts (
+ owner bigint PRIMARY KEY DEFAULT(-nextval('devencour.collector_account_seq')) CHECK(owner<0),
+ created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE TABLE IF NOT EXISTS devencour.collector_identities (
+ character_id bigint PRIMARY KEY, owner bigint NOT NULL REFERENCES devencour.collector_accounts(owner),
+ owner_hash text NOT NULL, name text NOT NULL, verified_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX IF NOT EXISTS collector_identities_owner ON devencour.collector_identities(owner);
+CREATE TABLE IF NOT EXISTS devencour.collector_sessions (
+ digest text PRIMARY KEY, owner bigint NOT NULL REFERENCES devencour.collector_accounts(owner),
+ kind text NOT NULL CHECK(kind='device'), expires_at timestamptz NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE TABLE IF NOT EXISTS devencour.collector_oauth (
+ digest text PRIMARY KEY, verifier text NOT NULL, proof_digest text,
+ owner bigint REFERENCES devencour.collector_accounts(owner),
+ kind text NOT NULL CHECK(kind='device'), status text NOT NULL DEFAULT 'pending',
+ result_owner bigint REFERENCES devencour.collector_accounts(owner),
+ expires_at timestamptz NOT NULL DEFAULT clock_timestamp()+interval '10 minutes'
+);

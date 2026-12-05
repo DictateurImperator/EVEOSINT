@@ -1,2 +1,5 @@
 # Additive runtime dependency: local IP country lookups, never a per-visitor API.
 maxminddb==3.2.0
+
+# Verify CCP SSO JWT signatures locally.
+PyJWT[crypto]==2.15.1

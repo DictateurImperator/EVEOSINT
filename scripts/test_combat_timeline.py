@@ -26,18 +26,14 @@ class RouteTests(unittest.TestCase):
         for path in ('/admin/debug/combat/token','/admin/debug/combat/revoke','/admin/debug/combat/download','/admin/debug/combat/connect','/collector/combat-connect'):
             self.assertEqual(self.client.get(path).status_code,404)
             self.assertEqual(self.client.post(path).status_code,404)
-    def test_active_owner_requires_enabled_admin(self):
-        class Connection:
-            def __init__(self,active):self.active=active
-            def cursor(self):return self
-            def __enter__(self):return self
-            def __exit__(self,*args):pass
-            def execute(self,*args):pass
-            def fetchone(self):return (self.active,)
-            def close(self):pass
-        for active,permissions,expected in ((True,{'admin.jobs.run'},1),(False,{'admin.jobs.run'},None),(True,set(),None)):
-            with patch.object(store,'token_owner',return_value=1),patch.object(routes,'db',return_value=Connection(active)),patch.object(routes,'get_user_permissions',return_value=permissions):
-                self.assertEqual(routes.active_collector('test'),expected)
+    def test_collector_uses_only_personal_device_sessions(self):
+        from .test_combat_dev import f
+        import sys
+        sso=sys.modules[f.PACKAGE+'.eve_sso']
+        with patch.object(sso,'session_owner',return_value=-1) as lookup:
+            self.assertEqual(routes.active_collector('personal'),-1)
+            lookup.assert_called_once_with('personal','device')
+        self.assertIsNone(sso.session_owner('evt_'+'a'*43))
     def test_reading_debug_does_not_scan(self):
         with patch.object(routes,'require_login',return_value=ADMIN),patch.object(routes,'require_permission_or_redirect',return_value=None),patch.object(routes.links,'refresh',side_effect=AssertionError('No scan on GET')),patch.object(store,'timeline',return_value=dict(events=[],streams=[],total=0,next='')):
             self.assertEqual(self.client.get('/admin/debug/combat/events').status_code,200)

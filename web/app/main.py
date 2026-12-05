@@ -13,6 +13,7 @@ from .main_objects import templates
 from .routes_account import router as account_router
 from .routes_killmail_generator import router as killmail_generator_router
 from .routes_combat_timeline import router as combat_timeline_router
+from .routes_eve_sso import router as eve_sso_router
 from .routes_admin_audit import router as admin_audit_router
 from .routes_admin_coalitions import router as admin_coalitions_router
 from .routes_admin_debug import router as admin_debug_router
@@ -268,6 +269,7 @@ app.include_router(home_router)
 app.include_router(account_router)
 app.include_router(killmail_generator_router)
 app.include_router(combat_timeline_router)
+app.include_router(eve_sso_router)
 app.include_router(personal_groups_router)
 app.include_router(superintel_router)
 app.include_router(entities_router)
