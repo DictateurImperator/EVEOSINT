@@ -330,7 +330,7 @@ class DatabaseTests(unittest.TestCase):
         ident=base.store.request_replay(1,'2026-05-03T00:00:00Z','2026-05-04T00:00:00Z',100)
         self.assertEqual(base.store.replay_requests(2),[])
         app=FastAPI();app.include_router(base.routes.router)
-        with TestClient(app,headers={'X-EVEOSINT-Companion-Version':'021'}) as client,patch.object(base.routes,'active_collector',return_value=1):
+        with TestClient(app,headers={'X-EVEOSINT-Companion-Version':'022'}) as client,patch.object(base.routes,'active_collector',return_value=1):
             r=client.get('/collector/status',headers={'Authorization':'Bearer test'})
         self.assertEqual(r.status_code,200)
         self.assertEqual(r.json()['replay_requests'][0]['id'],ident)

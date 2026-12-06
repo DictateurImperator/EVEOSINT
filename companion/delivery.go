@@ -3,7 +3,6 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -18,10 +17,59 @@ type RawBatch struct {
 }
 
 func copyCheckpoint(state Checkpoint) Checkpoint {
-	b, _ := json.Marshal(state)
-	var next Checkpoint
-	_ = json.Unmarshal(b, &next)
+	next := state
+	next.Positions = copyPositions(state.Positions)
+	if state.Windows != nil {
+		next.Windows = make(map[string][]Event, len(state.Windows))
+		for key, events := range state.Windows {
+			copied := append([]Event(nil), events...)
+			for i := range copied {
+				e := &copied[i]
+				if e.Amount != nil {
+					value := *e.Amount
+					e.Amount = &value
+				}
+				if e.Deflected != nil {
+					value := *e.Deflected
+					e.Deflected = &value
+				}
+				if e.Source != nil {
+					value := *e.Source
+					e.Source = &value
+				}
+				if e.Target != nil {
+					value := *e.Target
+					e.Target = &value
+				}
+			}
+			next.Windows[key] = copied
+		}
+	}
+	if state.Characters != nil {
+		next.Characters = make(map[string]int64, len(state.Characters))
+		for key, value := range state.Characters {
+			next.Characters[key] = value
+		}
+	}
+	next.RawQueue = append([]RawBatch(nil), state.RawQueue...)
+	if state.Replays != nil {
+		next.Replays = make(map[string]map[string]Position, len(state.Replays))
+		for key, positions := range state.Replays {
+			next.Replays[key] = copyPositions(positions)
+		}
+	}
 	return next
+}
+
+func copyPositions(positions map[string]Position) map[string]Position {
+	if positions == nil {
+		return nil
+	}
+	copy := make(map[string]Position, len(positions))
+	for key, value := range positions {
+		copy[key] = value
+	}
+	return copy
 }
 func rawBatchPath(dir, name string) (string, error) {
 	if !regexp.MustCompile(`^[a-f0-9]{64}\.ndjson$`).MatchString(name) {

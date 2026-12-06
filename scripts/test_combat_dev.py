@@ -100,7 +100,7 @@ class PostgreSQLTests(unittest.TestCase):
     def test_gzip_routes_write_only_and_maintenance_immediate(self):
         app=FastAPI();app.include_router(routes.router)
         body=encoded([event()]);headers={'Authorization':'Bearer test','Idempotency-Key':hashlib.sha256(body).hexdigest(),'Content-Encoding':'gzip'}
-        with TestClient(app,headers={'X-EVEOSINT-Companion-Version':'021'}) as client,patch.object(routes,'active_collector',return_value=1),patch.object(routes,'authorize_records'),patch.object(links,'refresh',side_effect=AssertionError('No intake scan')):
+        with TestClient(app,headers={'X-EVEOSINT-Companion-Version':'022'}) as client,patch.object(routes,'active_collector',return_value=1),patch.object(routes,'authorize_records'),patch.object(links,'refresh',side_effect=AssertionError('No intake scan')):
             r=client.post('/collector/combat-events',content=gzip.compress(body),headers=headers)
             self.assertEqual(r.status_code,200,r.text)
             store.MAINTENANCE.touch()

@@ -51,6 +51,8 @@ func persist(path string, v interface{}) error {
 	return saveFile(path, b)
 }
 
+var sessionFileRE = regexp.MustCompile(`^\d{8}_\d{6}(_\d+)?\.txt$`)
+
 func txtFiles(folder string) ([]string, error) {
 	paths := []string{}
 	err := filepath.WalkDir(folder, func(path string, entry os.DirEntry, err error) error {
@@ -63,7 +65,7 @@ func txtFiles(folder string) ([]string, error) {
 				return filepath.SkipDir
 			}
 		}
-		if entry.Type().IsRegular() && regexp.MustCompile(`^\d{8}_\d{6}(_\d+)?\.txt$`).MatchString(entry.Name()) {
+		if entry.Type().IsRegular() && sessionFileRE.MatchString(entry.Name()) {
 			paths = append(paths, path)
 		}
 		return nil

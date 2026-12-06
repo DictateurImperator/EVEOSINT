@@ -155,11 +155,23 @@ func updateWindow(windows map[string][]Event, e Event) *DeathSummary {
 	at, _ := time.Parse(time.RFC3339, e.At)
 	start := at.Add(-30 * time.Minute).Format(time.RFC3339)
 	old := windows[key]
-	kept := make([]Event, 0, len(old)+1)
-	for _, v := range old {
-		if v.At >= start && v.At <= e.At {
-			kept = append(kept, v)
-		}
+	// Context is chronological. Trim the rolling window rather than copying
+	// its entire contents for every line of a dense fight.
+	first := sort.Search(len(old), func(i int) bool { return old[i].At >= start })
+	end := first + sort.Search(len(old)-first, func(i int) bool { return old[first+i].At > e.At })
+	for i := 0; i < first; i++ {
+		old[i] = Event{}
+	}
+	for i := end; i < len(old); i++ {
+		old[i] = Event{}
+	}
+	kept := old[first:end]
+	if len(kept) == 0 {
+		kept = nil
+	} else if cap(kept) > 4*len(kept) {
+		// Release an oversized backing array after a burst. This never limits
+		// the number of events retained in the thirty-minute window.
+		kept = append([]Event(nil), kept...)
 	}
 	if summaryRelevant(e) {
 		kept = append(kept, e)

@@ -17,7 +17,7 @@ func TestVersionSentAndUpgradeResponseStopsCollection(t *testing.T) {
 			t.Error("missing Companion version")
 		}
 		w.WriteHeader(http.StatusUpgradeRequired)
-		io.WriteString(w, `{"status":"upgrade_required","companion_version":"021"}`)
+		io.WriteString(w, `{"status":"upgrade_required","companion_version":"022"}`)
 	}))
 	defer server.Close()
 	c := Config{Site: server.URL, Token: testCollectorToken}

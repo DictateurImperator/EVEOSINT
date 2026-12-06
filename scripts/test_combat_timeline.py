@@ -16,7 +16,7 @@ def body(events=None):
 
 class RouteTests(unittest.TestCase):
     def setUp(self):
-        app=FastAPI();app.include_router(routes.router);self.client=TestClient(app,headers={'X-EVEOSINT-Companion-Version':'021'})
+        app=FastAPI();app.include_router(routes.router);self.client=TestClient(app,headers={'X-EVEOSINT-Companion-Version':'022'})
     def test_admin_routes_require_permission(self):
         with patch.object(routes,'require_login',return_value=None),patch.object(routes,'require_permission_or_redirect',return_value=RedirectResponse('/login',302)):
             for path in ('/admin/debug/combat/events','/admin/debug/combat/killmails'):
