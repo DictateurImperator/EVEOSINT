@@ -27,6 +27,11 @@ class MatchingTests(unittest.TestCase):
         self.assertIn('victim_character_id=%s',conn.sql)
         self.assertIn('a.character_id=%s',conn.sql)
         self.assertIn('IS DISTINCT FROM',conn.sql)
+        # Bound both killmail joins explicitly: PostgreSQL otherwise plans
+        # every historical partition, even for one pilot's single-day lookup.
+        self.assertIn('v.killmail_time BETWEEN %s AND %s',conn.sql)
+        self.assertIn('WHERE k.killmail_time BETWEEN %s AND %s',conn.sql)
+        self.assertEqual(conn.params,(123,AT,AT,123,AT,AT,AT,AT,123,AT,AT))
         self.assertNotIn('INSERT',conn.sql)
 
     def test_recalculation_does_not_queue(self):

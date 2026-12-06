@@ -26,14 +26,16 @@ def read_killboard(character_id, first, last):
                   AND a.killmail_time BETWEEN %s AND %s
                   AND EXISTS (SELECT 1 FROM rawkm.killmails v
                       WHERE v.killmail_id=a.killmail_id AND v.killmail_time=a.killmail_time
+                        AND v.killmail_time BETWEEN %s AND %s
                         AND v.victim_character_id IS DISTINCT FROM %s)
             ) SELECT e.killmail_id,e.killmail_time,e.side,k.victim_ship_type_id,
                 t.data->'name'->>'en',t.data->>'groupID'
             FROM entries e JOIN rawkm.killmails k
               ON k.killmail_id=e.killmail_id AND k.killmail_time=e.killmail_time
             LEFT JOIN public.sde_types t ON t.sde_key=k.victim_ship_type_id::text
+            WHERE k.killmail_time BETWEEN %s AND %s
             ORDER BY e.killmail_time,e.killmail_id''',
-                (character_id,first,last,character_id,first,last,character_id))
+                (character_id,first,last,character_id,first,last,first,last,character_id,first,last))
             while True:
                 rows=cur.fetchmany(1000)
                 if not rows: break
