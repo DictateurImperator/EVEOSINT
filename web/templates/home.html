@@ -144,6 +144,61 @@
   <article class="changelog-version mb-3">
     <div class="changelog-version-head">
       <div class="changelog-version-title">
+        <span class="fw-bold">0.2.0</span>
+        <span class="changelog-status">OK</span>
+      </div>
+      <div class="muted-line small">Changes since 0.1.4 · Logistics on killmails</div>
+    </div>
+
+    <div class="changelog-grid">
+      <section class="changelog-group">
+        <h3>Killmail logistics</h3>
+        <ul>
+          <li>Killmails now display <strong>Healing</strong>, <strong>Battery</strong>, <strong>Assists</strong> and <strong>Battery Assist</strong> contributions recorded during the preceding 30 minutes.</li>
+          <li>Logistics participants appear with portraits, ships and affiliations, with individual, corporation, alliance and coalition views.</li>
+          <li>Support given to multiple attackers is combined. When both players share their logs, the larger recorded total is retained for each supported pilot, avoiding double counting.</li>
+          <li>When available, <strong>Victim Activity</strong> shows damage dealt, healing done and capacitor supplied during the 30 minutes before destruction.</li>
+          <li>Additional information comes from player-shared combat logs. Original killmail data remains unchanged.</li>
+        </ul>
+      </section>
+
+      <section class="changelog-group">
+        <h3>Character killboards</h3>
+        <ul>
+          <li>New <strong>Include assist</strong> option, disabled by default, adds killmails where the character provided healing or capacitor support.</li>
+          <li>Row priority: <strong>red</strong> for losses, <strong>green</strong> for attacker participation, <strong>orange</strong> for supporting the victim, and <strong>blue</strong> for supporting attackers.</li>
+          <li>Leaderboard calculations remain unchanged: assists do not count as kills.</li>
+        </ul>
+      </section>
+
+      <section class="changelog-group">
+        <h3>EVEOSINT Companion</h3>
+        <ul>
+          <li>New standalone Windows application, available from the <strong>Downloads</strong> page.</li>
+          <li>EVE Online SSO lets players authenticate and select their own characters.</li>
+          <li>Reads Gamelogs and archived sessions without modifying game files. <strong>Include history</strong> is disabled by default.</li>
+          <li>Local displays show DPS and healing per second over the last minute, plus five-minute totals.</li>
+          <li>Live uploads run approximately hourly; detected destruction triggers an immediate summary. Interrupted uploads resume automatically.</li>
+          <li>Compatibility checks notify users when a Companion update is required.</li>
+        </ul>
+      </section>
+
+      <section class="changelog-group">
+        <h3>Improvements and fixes</h3>
+        <ul>
+          <li>More precise PvP activation delays and faster historical Population calculations.</li>
+          <li>Improved recognition of custom combat-log labels, including logistics-only participants.</li>
+          <li>Fixed public SuperINTEL ranking pagination and preservation of privacy choices.</li>
+        </ul>
+      </section>
+    </div>
+
+    <div class="changelog-base">Base release: 0.1.4</div>
+  </article>
+
+  <article class="changelog-version mb-3">
+    <div class="changelog-version-head">
+      <div class="changelog-version-title">
         <span class="fw-bold">0.1.4</span>
         <span class="changelog-status">OK</span>
       </div>
