@@ -1,5 +1,6 @@
 """Admin controls, service installation and browser monitoring; no production writes."""
 import json
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 import tempfile
@@ -35,6 +36,47 @@ class AdminTests(unittest.TestCase):
             self.assertFalse(json.loads((self.root/'control.json').read_text())['enabled'])
             self.assertEqual(self.client.post(url,json={'enabled':True},headers=headers).status_code,200)
             self.assertTrue(routes.live_killmails.status()['enabled'])
+
+    def test_pipeline_resume_requires_permission_origin_and_valid_request(self):
+        url = '/admin/update-pipeline/api/resume'
+        headers = {'origin': 'http://testserver'}
+        payload = {'run_id': 'failed_run', 'step_id': 'killmail_missing_prices'}
+        with patch.object(routes, 'start_update_pipeline', return_value=123) as start, \
+                patch.object(routes, 'audit_log'):
+            self.assertEqual(self.client.post(url, json=payload, headers=headers).status_code, 403)
+            start.assert_not_called()
+            with patch.object(routes, 'require_login', return_value=ADMIN):
+                self.assertEqual(self.client.post(url, json=payload).status_code, 403)
+                self.assertEqual(self.client.post(url, json={}).status_code, 403)
+                self.assertEqual(self.client.post(url, json={}, headers=headers).status_code, 400)
+                start.assert_not_called()
+                self.assertEqual(self.client.post(url, json=payload, headers=headers).status_code, 200)
+                start.assert_called_once_with(resume_run='failed_run', resume_step='killmail_missing_prices')
+                start.side_effect = routes.UpdatePipelineError('pipeline_already_running')
+                self.assertEqual(self.client.post(url, json=payload, headers=headers).status_code, 409)
+
+    def test_pipeline_launcher_rejects_stale_resume_and_running_pipeline(self):
+        runtime = sys.modules[routes.start_update_pipeline.__module__]
+        state = dict(run_id='failed_run', pipeline_status='failed', steps=[
+            dict(id='killmail_missing_prices', status='failed'),
+            dict(id='killmail_missing_values', status='blocked')])
+        with patch.object(runtime, '_lock_is_held', return_value=False) as locked, \
+                patch.object(runtime, '_load_json', return_value=state), \
+                patch.object(Path, 'is_file', return_value=True), \
+                patch.object(runtime.subprocess, 'Popen') as launch:
+            for run_id, step_id in [('old_run', 'killmail_missing_prices'),
+                                    ('failed_run', 'killmail_missing_values')]:
+                with self.assertRaises(runtime.UpdatePipelineError):
+                    runtime.start_update_pipeline(resume_run=run_id, resume_step=step_id)
+            launch.assert_not_called()
+            runtime.start_update_pipeline(resume_run='failed_run', resume_step='killmail_missing_prices')
+            self.assertEqual(launch.call_args.args[0][-4:],
+                             ['--resume-run', 'failed_run', '--resume-step', 'killmail_missing_prices'])
+            launch.reset_mock()
+            locked.return_value = True
+            with self.assertRaises(runtime.UpdatePipelineError):
+                runtime.start_update_pipeline(resume_run='failed_run', resume_step='killmail_missing_prices')
+            launch.assert_not_called()
 
     def test_installer_is_only_reached_by_the_normal_updater(self):
         with patch.object(Path,'read_text',return_value='0::/system.slice/eveosint-web.service'),patch.object(nginx,'_run') as run:

@@ -702,7 +702,25 @@ def validate_scripts(state):
         raise PipelineError("missing_scripts:" + ",".join(sorted(set(missing))))
 
 
-def run_pipeline(mode, trigger):
+def prepare_resume(previous, steps, run_id, step_id):
+    """Keep successful predecessors; rebuild remaining commands from current code."""
+    if (not isinstance(run_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", run_id)
+            or previous.get("run_id") != run_id or previous.get("pipeline_status") != "failed"):
+        raise PipelineError("pipeline_resume_invalid")
+    old_steps = previous.get("steps", [])
+    index = next((i for i, item in enumerate(old_steps)
+                  if item.get("id") == step_id and item.get("status") == "failed"), None)
+    if index is None or index >= len(steps) or steps[index]["id"] != step_id:
+        raise PipelineError("pipeline_resume_invalid")
+    for i in range(index):
+        if (old_steps[i].get("id") != steps[i]["id"]
+                or old_steps[i].get("status") not in {"done", "skipped"}):
+            raise PipelineError("pipeline_resume_predecessor_incomplete")
+        steps[i] = old_steps[i]
+    return index
+
+
+def run_pipeline(mode, trigger, resume_run=None, resume_step=None):
     RUN_DIR.mkdir(parents=True, exist_ok=True)
     HISTORY_DIR.mkdir(parents=True, exist_ok=True)
     LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -711,6 +729,7 @@ def run_pipeline(mode, trigger):
     try:
         fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError as exc:
+        lock_handle.close()
         raise PipelineError("pipeline_already_running") from exc
 
     lock_handle.seek(0)
@@ -727,6 +746,18 @@ def run_pipeline(mode, trigger):
     run_id = f"{local_now.strftime('%Y%m%d_%H%M%S')}_{mode}"
     log_path = LOG_DIR / f"{run_id}.log"
     steps = weekly_steps()
+    first_index = 0
+    previous = None
+    if resume_run is not None or resume_step is not None:
+        try:
+            previous = json.loads(STATUS_PATH.read_text(encoding="utf-8"))
+            first_index = prepare_resume(previous, steps, resume_run, resume_step)
+            target_day = date.fromisoformat(previous["target_day"])
+            run_id = resume_run
+            log_path = LOG_DIR / f"{run_id}.log"
+        except Exception:
+            lock_handle.close()
+            raise
 
     state = {
         "run_id": run_id,
@@ -746,44 +777,60 @@ def run_pipeline(mode, trigger):
         "current_step": None,
         "failed_step": None,
         "last_error": None,
-        "superintel": {},
+        "superintel": previous.get("superintel", {}) if previous else {},
         "summary": {},
         "log_path": str(log_path),
         "steps": steps,
     }
-    validate_scripts(state)
+    if previous:
+        state.update(mode=previous["mode"], started_at=previous["started_at"],
+                     resumed_at=iso_now(), resume_count=previous.get("resume_count", 0) + 1)
+    refresh_run_summary(state)
+    validate_scripts({"steps": steps[first_index:]})
     write_state(state)
 
     with log_path.open("a", encoding="utf-8", buffering=1) as log_handle:
         log_line(log_handle, "pipeline", f"START run_id={run_id} mode={mode} trigger={trigger} pid={os.getpid()}")
         log_line(log_handle, "pipeline", f"weekly=True target_day={state['target_day']}")
+        if previous:
+            log_line(log_handle, "pipeline", f"RESUME from_step={resume_step}")
 
         try:
             # Refresh SDE and changed archives before resolving SuperINTEL's range.
             super_indexes = [idx for idx, item in enumerate(state["steps"]) if item["group"] == "superintel"]
-            for idx in range(super_indexes[0]):
+            for idx in range(first_index, super_indexes[0]):
                 if not run_step(state, idx, log_handle):
                     raise PipelineError(f"step_failed:{state['steps'][idx]['id']}")
 
-            commands, super_meta = superintel_commands(target_day)
-            state["superintel"] = super_meta
+            if first_index <= super_indexes[-1]:
+                commands, super_meta = superintel_commands(target_day)
+                state["superintel"] = super_meta
+            else:
+                commands = None
 
             if commands is None:
                 for idx in super_indexes:
+                    if idx < first_index:
+                        continue
                     state["steps"][idx]["status"] = "skipped"
                     state["steps"][idx]["error"] = "already_ready"
-                log_line(log_handle, "superintel", "SKIP SuperINTEL pipeline: target already ready")
+                if first_index <= super_indexes[-1]:
+                    log_line(log_handle, "superintel", "SKIP SuperINTEL pipeline: target already ready")
                 write_state(state)
             else:
                 for idx, command in zip(super_indexes, commands):
+                    if idx < first_index:
+                        continue
                     state["steps"][idx]["command"] = [str(part) for part in command]
                 write_state(state)
                 for idx in super_indexes:
+                    if idx < first_index:
+                        continue
                     if not run_step(state, idx, log_handle):
                         raise PipelineError(f"step_failed:{state['steps'][idx]['id']}")
 
             # Remaining unified weekly pipeline steps.
-            for idx in range(super_indexes[-1] + 1, len(state["steps"])):
+            for idx in range(max(first_index, super_indexes[-1] + 1), len(state["steps"])):
                 if not run_step(state, idx, log_handle):
                     raise PipelineError(f"step_failed:{state['steps'][idx]['id']}")
 
@@ -837,7 +884,11 @@ def main():
     parser.add_argument("--mode", choices=["scheduled", "weekly"], default="scheduled")
     parser.add_argument("--trigger", default="manual")
     parser.add_argument("--print-plan-json", action="store_true")
+    parser.add_argument("--resume-run")
+    parser.add_argument("--resume-step")
     args = parser.parse_args()
+    if bool(args.resume_run) != bool(args.resume_step):
+        parser.error("--resume-run and --resume-step must be supplied together")
 
     if args.print_plan_json:
         print(json.dumps({"steps": weekly_steps()}, ensure_ascii=False))
@@ -847,7 +898,7 @@ def main():
         raise SystemExit(f"missing_python:{PYTHON_BIN}")
 
     try:
-        rc = run_pipeline(args.mode, args.trigger)
+        rc = run_pipeline(args.mode, args.trigger, args.resume_run, args.resume_step)
     except PipelineError as exc:
         print(str(exc), file=sys.stderr, flush=True)
         raise SystemExit(75 if str(exc) == "pipeline_already_running" else 1) from exc

@@ -102,6 +102,7 @@
   </div>
   <div id="runSummary" class="run-summary"></div>
   <div id="stepsContainer"></div>
+  <div id="resumeStatus" class="small mt-2" role="status"></div>
 </section>
 
 <section class="content-card p-3 p-md-4 mb-4">
@@ -147,6 +148,8 @@
 const initialPipeline = {{ pipeline | tojson }};
 let currentState = initialPipeline;
 let rawLog = '';
+let resumePending = false;
+const canRunPipeline = {{ can_run | tojson }};
 
 function esc(value) {
   return String(value ?? '').replace(/[&<>'"]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[ch]));
@@ -328,6 +331,7 @@ function renderRunSummary(summary) {
 }
 function renderState(state) {
   currentState = state;
+  if (state.running || state.pipeline_status !== 'failed') resumePending = false;
   const live=state.live_killmails || {}, liveStatus=document.getElementById('liveState'), liveMetrics=document.getElementById('liveMetrics');
   liveStatus.textContent=(live.running ? (live.phase || 'running') : 'Service not running')+(live.reason ? ' · '+live.reason : '')+(!live.enabled && live.phase!=='paused' ? ' · Pause requested; finishing the current KM' : '')+(live.error ? ' · Retrying: '+live.error : '');
   liveMetrics.replaceChildren();
@@ -359,9 +363,29 @@ function renderState(state) {
           ${Object.keys(s.metrics || {}).length ? `<div class="step-metrics">${renderMetricPills(s.metrics)}</div>` : ''}
           ${s.error ? `<div class="small text-danger">${esc(s.error)}</div>` : ''}
         </div>
-        <div class="step-status">${badge(s.status)}</div>
+        <div class="step-status">${badge(s.status)}${canRunPipeline && !state.running && state.pipeline_status === 'failed' && s.status === 'failed' ? `<button type="button" class="btn btn-sm btn-outline-warning mt-2" data-resume-step="${esc(s.id)}" ${resumePending ? 'disabled' : ''}>Resume</button>` : ''}</div>
         <div class="step-time text-end small muted-line">${fmtDuration(s.status === 'running' && s.started_at ? (Date.now() - Date.parse(s.started_at)) / 1000 : s.duration_seconds)}</div>
       </div>`).join('');
+    container.querySelectorAll('[data-resume-step]').forEach(button => button.addEventListener('click', async () => {
+      if (resumePending) return;
+      resumePending = true;
+      button.disabled = true;
+      const feedback = document.getElementById('resumeStatus');
+      feedback.textContent = 'Resuming from the failed step…';
+      try {
+        const response = await fetch('/admin/update-pipeline/api/resume', {
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({run_id:state.run_id, step_id:button.dataset.resumeStep})
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Unable to resume the pipeline');
+        await refreshStatus();
+      } catch (error) {
+        resumePending = false;
+        button.disabled = false;
+        feedback.textContent = error.message;
+      }
+    }));
   }
   renderHistory(state.history || []);
   syncRunSelect(state.history || []);

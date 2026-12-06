@@ -32,6 +32,31 @@ def response(payload, code=200, headers=None):
 
 
 class PriceTests(unittest.TestCase):
+    def test_type_zero_is_ignored_without_discarding_valid_prices(self):
+        data = importer.normalize_prices(
+            {"0": Decimal("0.01"), "34": "3.93", "587": 278000}
+        )
+        self.assertEqual(data, {"34": Decimal("3.93"), "587": Decimal(278000)})
+        self.assertEqual(importer.normalize_prices({"0": "0.01"}), {})
+        for invalid in ({"34": -1}, {"currentPrice": 1}, {"00": 1}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                importer.normalize_prices({"0": "0.01", **invalid})
+
+    def test_fetch_and_import_keep_valid_prices_when_type_zero_is_present(self):
+        session = MagicMock()
+        session.get.return_value = response({"0": 0.01, "34": "3.93"})
+        client = importer.Client(session, threading.Event())
+        conn = MagicMock()
+        with patch.object(client, "wait"):
+            count = importer.import_day(conn, client, date(2026, 11, 6))
+        self.assertEqual(count, 1)
+        params = conn.cursor.return_value.__enter__.return_value.execute.call_args.args[1]
+        self.assertEqual(json.loads(params[1]), {"34": 3.93})
+        self.assertEqual(params[2:4], (1, "imported"))
+        conn.commit.assert_called_once()
+        conn.rollback.assert_not_called()
+        self.assertEqual(client.requests, 1)
+
     def test_mixed_numbers_keep_decimal_precision(self):
         data = importer.normalize_prices(
             {"34": 3.93, "587": 278000, "11567": "127788199885.32", "99": 0}

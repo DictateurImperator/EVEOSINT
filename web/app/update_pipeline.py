@@ -236,7 +236,7 @@ def read_pipeline_log(run_id=None, lines=600):
     return "\n".join(content[-lines:])
 
 
-def start_update_pipeline(mode="weekly", trigger="admin"):
+def start_update_pipeline(mode="weekly", trigger="admin", *, resume_run=None, resume_step=None):
     if mode != "weekly":
         raise UpdatePipelineError("pipeline_mode_invalid")
     if _lock_is_held():
@@ -246,8 +246,22 @@ def start_update_pipeline(mode="weekly", trigger="admin"):
     if not RUNNER_PATH.is_file():
         raise UpdatePipelineError("pipeline_runner_missing")
 
+    command = [str(PYTHON_BIN), str(RUNNER_PATH), "--mode", mode, "--trigger", trigger]
+    if resume_run is not None or resume_step is not None:
+        state = _load_json(STATUS_PATH) or {}
+        if (
+            not isinstance(resume_run, str) or not RUN_ID_RE.fullmatch(resume_run)
+            or not isinstance(resume_step, str)
+            or state.get("run_id") != resume_run
+            or state.get("pipeline_status") != "failed"
+            or not any(item.get("id") == resume_step and item.get("status") == "failed"
+                       for item in state.get("steps", []))
+        ):
+            raise UpdatePipelineError("pipeline_resume_invalid")
+        command.extend(["--resume-run", resume_run, "--resume-step", resume_step])
+
     process = subprocess.Popen(
-        [str(PYTHON_BIN), str(RUNNER_PATH), "--mode", mode, "--trigger", trigger],
+        command,
         cwd=str(BASE_DIR),
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,

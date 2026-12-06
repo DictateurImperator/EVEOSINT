@@ -48,6 +48,10 @@ def normalize_prices(payload):
         raise ValueError("zKill API error: " + str(payload["error"]))
     prices = {}
     for key, value in payload.items():
+        if key == "0":
+            # zKill may include a price for type 0, which is not an inventory type.
+            LOG.warning("Ignoring zKill price entry for inventory type ID 0")
+            continue
         if (
             not isinstance(key, str)
             or not key.isascii()

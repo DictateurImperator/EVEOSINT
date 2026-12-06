@@ -116,3 +116,27 @@ async def admin_live_control(request: Request):
     live_killmails.set_enabled(enabled)
     audit_log(request,'admin_live_killmail_control',user_id=user['id'],username=user['username'],target_type='live_killmails',details='enabled='+str(enabled))
     return JSONResponse(live_killmails.status(),headers={'Cache-Control':'no-store'})
+
+
+@router.post("/admin/update-pipeline/api/resume")
+async def admin_update_pipeline_resume(request: Request):
+    user = require_login(request)
+    if require_permission_or_redirect(user, "admin.jobs.run"):
+        return JSONResponse({"error": "Forbidden"}, status_code=403)
+    if (request.headers.get("origin") or "").rstrip("/") != str(request.base_url).rstrip("/"):
+        return JSONResponse({"error": "Invalid origin"}, status_code=403)
+    try:
+        payload = await request.json()
+        run_id, step_id = payload["run_id"], payload["step_id"]
+        if not isinstance(run_id, str) or not isinstance(step_id, str):
+            raise ValueError()
+    except (ValueError, TypeError, KeyError):
+        return JSONResponse({"error": "Invalid resume request"}, status_code=400)
+    try:
+        pid = start_update_pipeline(resume_run=run_id, resume_step=step_id)
+    except UpdatePipelineError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=409)
+    audit_log(request, "admin_update_pipeline_resume", user_id=user["id"],
+              username=user["username"], target_type="update_pipeline", target_id=run_id,
+              details=f"resume step={step_id} pid={pid}")
+    return JSONResponse({"started": True}, headers={"Cache-Control": "no-store"})
