@@ -228,7 +228,7 @@ def timeline(observer='',kind='',before='',date_from='',date_to='',limit=200):
     more=len(rows)>limit;rows=rows[:limit];cursor=''
     if more:
         last=rows[-1];cursor=base64.urlsafe_b64encode(json.dumps([utc(last['occurred_at']),last['event_id'],last['owner']]).encode()).decode().rstrip('=')
-    return dict(events=[dict(r['payload'],received_at=utc(r['received_at']),collector_owner=r['owner']) for r in rows],streams=groups,next=cursor,total=sum(r['events'] for r in groups))
+    return dict(events=[dict(r['payload'] | (r.get('support_peers') or {}),received_at=utc(r['received_at']),collector_owner=r['owner']) for r in rows],streams=groups,next=cursor,total=sum(r['events'] for r in groups))
 
 
 def replay_requests(owner):

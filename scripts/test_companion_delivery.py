@@ -65,7 +65,7 @@ class DeliveryTests(unittest.TestCase):
         app=FastAPI();app.include_router(base.routes.router);app.include_router(sso_routes.router)
         client=TestClient(app)
         with patch.object(base.routes,'active_collector',return_value=-1),patch.object(base.routes,'authorize_records') as authorize,patch.object(base.store,'receive') as write,patch.object(sso_routes.sso,'begin') as begin:
-            for version in ('','019','garbage','999'):
+            for version in ('','019','020','garbage','999'):
                 headers={'Authorization':'Bearer test',release.HEADER:version}
                 for path in ('/collector/combat-events','/collector/death-summaries'):
                     response=client.post(path,content=b'ignored',headers=headers)

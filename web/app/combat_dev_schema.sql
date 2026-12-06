@@ -25,6 +25,14 @@ CREATE TABLE IF NOT EXISTS devencour.raw_events (
  received_at timestamptz NOT NULL DEFAULT clock_timestamp(), PRIMARY KEY(owner,event_id)
 );
 ALTER TABLE devencour.raw_events ADD COLUMN IF NOT EXISTS processed_at timestamptz;
+-- NULL means not checked yet; {} means the original peer labels are already usable.
+-- Preserve payload/raw verbatim so Companion retries remain idempotent.
+ALTER TABLE devencour.raw_events ADD COLUMN IF NOT EXISTS support_peers jsonb;
+CREATE INDEX IF NOT EXISTS raw_events_support_pending ON devencour.raw_events(owner,event_id)
+ WHERE support_peers IS NULL AND kind IN ('shield_in','shield_out','armor_in','armor_out','hull_in','hull_out','capacitor_in','capacitor_out');
+CREATE INDEX IF NOT EXISTS raw_events_support_target_time ON devencour.raw_events(
+ lower(COALESCE(support_peers->'target',payload->'target')->>'name'),occurred_at)
+ WHERE kind IN ('shield_out','armor_out','hull_out','capacitor_out');
 CREATE INDEX IF NOT EXISTS raw_events_time ON devencour.raw_events(occurred_at DESC,event_id DESC,owner DESC);
 CREATE INDEX IF NOT EXISTS raw_events_observer_time ON devencour.raw_events(observer,occurred_at DESC,event_id DESC,owner DESC);
 CREATE INDEX IF NOT EXISTS raw_events_kind_time ON devencour.raw_events(kind,occurred_at DESC);

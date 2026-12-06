@@ -28,6 +28,37 @@ def e(n,kind='shield_in',value=100,recipient=100,at=None,observer=None,source='L
       target=dict(name='Victim' if recipient==100 else 'Attacker',character_id=recipient))
 
 
+def custom_event(n, name='Victim', kind='capacitor_out', value=100):
+    row=e(n,kind=kind,value=value)
+    incoming=kind.endswith('_in')
+    action={'capacitor':'capacitor transmitted','shield':'shield boosted',
+            'armor':'armor repaired','hull':'hull repaired'}[kind.split('_')[0]]
+    row['raw']=(f"[ 2026.10.20 19:59:30 ] (combat) {value} remote {action} "
+                +('by' if incoming else 'to')+' <b><font><u><b>Basilisk</b></u></font> '
+                +f'<font><b>{name}</b> </font><font>[ALLY/</font><font>CORP]</font> '
+                +'<font>♘ Arbitrary [ship/name]</font> -</b> - Module')
+    row['source' if incoming else 'target']=dict(name='ALLY/CORP',ship='Basilisk '+name)
+    return row
+
+
+class PeerLabelTests(unittest.TestCase):
+    def test_normalization_preserves_raw_and_all_support_directions(self):
+        from copy import deepcopy
+        for kind in support.KINDS:
+            with self.subTest(kind=kind):
+                event=custom_event(901,"Test &amp; Pilot",kind)
+                before=deepcopy(event)
+                peers=support.normalized_peers(event)
+                field='source' if kind.endswith('_in') else 'target'
+                self.assertEqual(peers[field],dict(name='Test & Pilot',ship='Basilisk',alliance='ALLY',corporation='CORP'))
+                self.assertEqual(event,before)
+                self.assertEqual(support.normalized_peers(event|peers),{})
+        self.assertEqual(support.normalized_peers(e(902)),{})
+        self.assertTrue(support.is_tag_actor(dict(name='ALLY/CORP')))
+        self.assertFalse(support.is_tag_actor(dict(name='Actual Pilot')))
+        self.assertFalse(support.is_tag_actor(dict(name='ALLY/CORP',character_id=300)))
+
+
 class ScoreTests(unittest.TestCase):
     def test_30_minute_boundaries_and_maximum_of_sender_receiver_totals(self):
         events=[e(1,at=T-timedelta(minutes=30,seconds=1)),e(2,at=T-timedelta(minutes=30)),
@@ -49,7 +80,12 @@ class ScoreTests(unittest.TestCase):
 @unittest.skipUnless(base.DSN,'Requires explicit disposable PostgreSQL socket')
 class DatabaseTests(unittest.TestCase):
     setUpClass=classmethod(base.PostgreSQLTests.setUpClass.__func__)
-    setUp=base.PostgreSQLTests.setUp
+    def setUp(self):
+        base.PostgreSQLTests.setUp(self)
+        # Other integration suites use the same explicitly disposable socket.
+        with base.store.connection() as conn,conn.cursor() as cur:
+            cur.execute('DROP SCHEMA IF EXISTS entities CASCADE; CREATE SCHEMA entities; CREATE TABLE entities.characters(character_id bigint PRIMARY KEY,name text)')
+
     def rows(self,sql,args=()):
         with base.store.connection() as conn,conn.cursor() as cur:
             cur.execute(sql,args)
@@ -99,6 +135,41 @@ class DatabaseTests(unittest.TestCase):
             support.recalculate()
         self.assertEqual(self.rows('SELECT supporter_key,amount FROM devencour.killmail_support ORDER BY supporter_key'),[('logi',100),('second logi',200)])
         self.assertEqual(self.rows('SELECT count(*) FROM devencour.collector_streams WHERE character_id=100'),[(0,)])
+
+    def test_assist_only_custom_labels_multiple_recipients_and_retry_of_marked_events(self):
+        # The logi has NO kills or losses. Both recipients' KMs must still
+        # acquire support, even though neither recipient uploaded their history.
+        events=[custom_event(911,'Victim',value=400),
+                custom_event(912,'Attacker',value=700),
+                custom_event(913,'Attacker',kind='shield_out',value=200)]
+        self.ingest(events)
+        self.rows('UPDATE devencour.raw_events SET processed_at=clock_timestamp()')
+        self.rows('CREATE SCHEMA IF NOT EXISTS entities')
+        self.rows('CREATE TABLE IF NOT EXISTS entities.characters(character_id bigint PRIMARY KEY,name text)')
+        self.rows("INSERT INTO entities.characters VALUES(100,'Victim'),(200,'Attacker') ON CONFLICT DO NOTHING")
+        def board(cid,*_):
+            return iter([(66,T,'loss' if cid==100 else 'kill',1,'Ship','1')]) if cid in (100,200) else iter([])
+        result,_=self.run_at(T+timedelta(days=4),board)
+        self.assertEqual(result['repaired_peers'],3)
+        expected=[('attack','capacitor',700),('attack','healing',200),('defense','capacitor',400)]
+        self.assertEqual(self.rows('SELECT side,resource,amount FROM devencour.killmail_support ORDER BY side,resource'),expected)
+        self.assertEqual(self.rows('SELECT DISTINCT character_id FROM devencour.collector_streams'),[(300,)])
+        self.assertEqual(self.rows("SELECT count(*) FROM devencour.raw_events WHERE payload->'target'->>'name'='ALLY/CORP'"),[(3,)])
+        self.assertEqual(self.ingest(events)['inserted'],0)  # Original payload retries still work.
+        # Add a second supported attacker to the SAME KM and the receiver's
+        # alternative view. Keep max(sender,receiver) per recipient, then SUM.
+        more=[custom_event(914,'Attacker Two',value=600),
+              e(915,kind='capacitor_in',recipient=200,value=650)]
+        self.ingest(more)
+        self.rows("INSERT INTO entities.characters VALUES(201,'Attacker Two') ON CONFLICT DO NOTHING")
+        def two_attackers(cid,*_):
+            return iter([(66,T,'loss' if cid==100 else 'kill',1,'Ship','1')]) if cid in (100,200,201) else iter([])
+        result,_=self.run_at(T+timedelta(days=2),two_attackers)
+        self.assertEqual(result['repaired_peers'],1)
+        self.assertEqual(self.rows("SELECT amount FROM devencour.killmail_support WHERE side='attack' AND resource='capacitor'"),[(1300,)])
+        result,_=self.run_at(T+timedelta(days=2,seconds=1),two_attackers)
+        self.assertEqual(result['repaired_peers'],0)
+        self.assertEqual(self.rows("SELECT amount FROM devencour.killmail_support WHERE side='attack' AND resource='capacitor'"),[(1300,)])
 
     def test_missing_summary_activity_is_recovered_before_purge_and_display_reads_saved_totals(self):
         def outgoing(n,kind,value,at):
@@ -259,7 +330,7 @@ class DatabaseTests(unittest.TestCase):
         ident=base.store.request_replay(1,'2026-05-03T00:00:00Z','2026-05-04T00:00:00Z',100)
         self.assertEqual(base.store.replay_requests(2),[])
         app=FastAPI();app.include_router(base.routes.router)
-        with TestClient(app,headers={'X-EVEOSINT-Companion-Version':'020'}) as client,patch.object(base.routes,'active_collector',return_value=1):
+        with TestClient(app,headers={'X-EVEOSINT-Companion-Version':'021'}) as client,patch.object(base.routes,'active_collector',return_value=1):
             r=client.get('/collector/status',headers={'Authorization':'Bearer test'})
         self.assertEqual(r.status_code,200)
         self.assertEqual(r.json()['replay_requests'][0]['id'],ident)

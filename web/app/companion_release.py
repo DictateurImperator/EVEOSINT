@@ -3,14 +3,14 @@ from pathlib import Path
 import re
 from fastapi.responses import JSONResponse
 
-VERSION = '020'
-MINIMUM_VERSION = '020'
+VERSION = '021'
+MINIMUM_VERSION = '021'
 FILENAME = f'EVEOSINT-Companion-{VERSION}.exe'
 BINARY = Path(__file__).resolve().parents[1] / 'static' / 'companion' / FILENAME
 DOWNLOAD_PAGE = 'https://www.eveosint.com/public/downloads'
 HEADER = 'X-EVEOSINT-Companion-Version'
 # Updated alongside the built, versioned download asset.
-SHA256 = '4f12f45c87df70657f6bb7acf25494a664ed00900783d6117f99c0a7086b404c'
+SHA256 = 'dfb0904e7eaed393a7058d7d6210197c1d000e51a3b53b745b5fe636485ae5cd'
 
 
 def require_version(request):

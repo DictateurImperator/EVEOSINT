@@ -7,6 +7,7 @@ import logging
 from . import combat_timeline as store
 from .entities import _entity_ref, _killmail_type_ref, _killmail_attacker_coalition_map
 from .db import db
+from .combat_log_peers import is_tag_actor
 
 logger = logging.getLogger(__name__)
 HEAL_KINDS = ('shield_in','shield_out','armor_in','armor_out','hull_in','hull_out')
@@ -139,7 +140,7 @@ def get_healers(killmail):
             if not summary: return []
             killmail['recorded_activity']=summary[2]['emitted']
             cur.execute('SELECT payload FROM devencour.received_healing WHERE owner=%s AND summary_id=%s ORDER BY healer_index',summary[:2])
-            healing=[r[0] for r in cur.fetchall()]
+            healing=[r[0] for r in cur.fetchall() if not is_tag_actor(r[0])]
         total=sum(h['hp'] for h in healing)
         rows=[dict(source={k:v for k,v in h.items() if k!='hp'},shield=0,armor=0,hull=0,total=h['hp'],percent=h['hp']/total*100 if total else 0,
           recipients=[],ship_names={h['ship']} if h.get('ship') else set()) for h in healing if h['hp']>0]
@@ -169,6 +170,8 @@ def get_support(killmail):
             cur.execute('SELECT side,resource,amount,source FROM devencour.killmail_support WHERE killmail_id=%s',(killmail['killmail_id'],))
             stored=cur.fetchall()
         for side,resource,value,source in stored:
+            if is_tag_actor(source):
+                continue
             groups[names[(side,resource)]].append(dict(source=source,total=value,recipients=[],ship_names={source['ship']} if source.get('ship') else set()))
         rows=[r for values in groups.values() for r in values]
         enrich(killmail,rows)

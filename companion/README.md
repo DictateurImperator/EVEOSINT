@@ -2,7 +2,7 @@
 
 The Companion is an experimental, native Windows application that reads EVE Online's
 Gamelogs, displays local combat statistics, and sends selected characters' observations
-to EVEOSINT. This directory contains the source for Companion **020**, including its
+to EVEOSINT. This directory contains the source for Companion **021**, including its
 single-file Windows launcher. The server-side collector is elsewhere in this repository.
 
 ## What the application does
@@ -140,8 +140,8 @@ cross-compiles the five reader payloads, generates the launcher's embedded paylo
 tests architecture selection and extraction, then produces:
 
 ```text
-dist/EVEOSINT-Companion-020.exe
-dist/EVEOSINT-Companion-020.exe.sha256
+dist/EVEOSINT-Companion-021.exe
+dist/EVEOSINT-Companion-021.exe.sha256
 ```
 
 The output is one launcher EXE that chooses a matching payload locally. No additional

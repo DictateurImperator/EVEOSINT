@@ -108,6 +108,25 @@ func actor(s string, self Actor) *Actor {
 	}
 	return &a
 }
+
+// Custom overview labels keep ship and pilot in separate bold spans, followed
+// by [ALLIANCE/CORPORATION] and the player's freely chosen ship name.
+var customSupportLabelRE = regexp.MustCompile(`(?s)<u>\s*<b>(.*?)</b>\s*</u>.*?<b>(.*?)</b>(.*)`)
+var customSupportTagsRE = regexp.MustCompile(`\[([^\[\]/\s]+)/([^\[\]/\s]+)\]`)
+
+func customSupportActor(raw string) *Actor {
+	m := customSupportLabelRE.FindStringSubmatch(raw)
+	if m == nil {
+		return nil
+	}
+	tags := customSupportTagsRE.FindStringSubmatch(plain(m[3]))
+	name, ship := cleanField(plain(m[2])), cleanField(plain(m[1]))
+	if tags == nil || name == "" || ship == "" {
+		return nil
+	}
+	return &Actor{Name: name, Ship: ship, Alliance: tags[1], Corporation: tags[2]}
+}
+
 func splitWeapon(s string) (string, string) {
 	i := strings.LastIndex(s, " - ")
 	if i < 0 {
@@ -135,6 +154,9 @@ func parseEvent(raw, filename string, offset int64, listener string, charID int6
 			e.Amount = number(r[1])
 			e.Weapon = cleanField(r[5])
 			peer := actor(r[4], self)
+			if custom := customSupportActor(raw); custom != nil {
+				peer = custom
+			}
 			if r[3] == "by" {
 				e.Kind = kind + "_in"
 				e.Source = peer

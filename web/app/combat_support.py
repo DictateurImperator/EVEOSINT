@@ -8,10 +8,11 @@ from contextlib import closing
 from datetime import datetime, timedelta, timezone
 import logging
 import threading
-from psycopg2.extras import Json
+from psycopg2.extras import Json, execute_values
 from . import combat_timeline as store
 from .combat_killmail_links import read_killboard
 from .db import db
+from .combat_log_peers import normalized_peers, is_tag_actor
 
 log = logging.getLogger(__name__)
 KINDS = ('shield_in','armor_in','hull_in','shield_out','armor_out','hull_out','capacitor_in','capacitor_out')
@@ -124,6 +125,36 @@ def rolling_scores(entries, events, recipient):
         }
 
 
+def normalize_stored_peers(first, last):
+    """Deferred, bounded repair of stored labels; raw payloads stay untouched."""
+    repaired = 0
+    with store.connection() as conn, conn.cursor() as cur:
+        cur.execute('SELECT clock_timestamp()')
+        cutoff = cur.fetchone()[0]
+        while True:
+            store.check_writing()
+            cur.execute('''SELECT owner,event_id,payload FROM devencour.raw_events
+                WHERE support_peers IS NULL AND kind=ANY(%s) AND occurred_at BETWEEN %s AND %s
+                  AND received_at<=%s ORDER BY owner,event_id LIMIT 1000''',
+                (list(KINDS), first, last, cutoff))
+            rows = cur.fetchall()
+            if not rows:
+                break
+            updates = []
+            for owner, event_id, payload in rows:
+                peers = normalized_peers(payload)
+                updates.append((owner, event_id, Json(peers)))
+                repaired += bool(peers)
+            execute_values(cur, '''UPDATE devencour.raw_events r SET support_peers=v.peers,
+                processed_at=CASE WHEN v.peers<>'{}'::jsonb THEN NULL ELSE r.processed_at END
+                FROM (VALUES %s) v(owner,event_id,peers)
+                WHERE r.owner=v.owner AND r.event_id=v.event_id AND r.support_peers IS NULL''',
+                updates, template='(%s::bigint,%s::text,%s::jsonb)', page_size=1000)
+            store.check_writing()
+            conn.commit()
+    return repaired
+
+
 def recipients(first, last):
     """Include targets whose own reader never uploaded: healer logs suffice."""
     with closing(db()) as conn:
@@ -132,7 +163,7 @@ def recipients(first, last):
             cur.execute('''SELECT DISTINCT character_id,observer FROM devencour.collector_streams
                 WHERE character_id>0 AND first_at<=%s AND last_at>=%s''', (last, first))
             rows = {r[0]: dict(id=r[0], name=r[1]) for r in cur.fetchall()}
-            cur.execute('''SELECT DISTINCT payload->'target'->>'name' FROM devencour.raw_events
+            cur.execute('''SELECT DISTINCT COALESCE(support_peers->'target',payload->'target')->>'name' FROM devencour.raw_events
                 WHERE occurred_at BETWEEN %s AND %s
                   AND kind IN ('shield_out','armor_out','hull_out','capacitor_out')''', (first, last))
             names = [r[0] for r in cur.fetchall() if r[0]]
@@ -148,11 +179,11 @@ def events_for(recipient, first, last):
         # Server-side cursor keeps a long history out of Python memory.
         with conn.cursor(name='combat_support_events') as cur:
             cur.itersize = 2000
-            cur.execute('''SELECT payload FROM (
-                SELECT DISTINCT ON(event_id) event_id,occurred_at,payload FROM devencour.raw_events
+            cur.execute('''SELECT payload || COALESCE(support_peers,'{}'::jsonb) FROM (
+                SELECT DISTINCT ON(event_id) event_id,occurred_at,payload,support_peers FROM devencour.raw_events
                 WHERE occurred_at BETWEEN %s AND %s AND (
                   (character_id=%s AND kind IN ('shield_in','armor_in','hull_in','capacitor_in')) OR
-                  (lower(payload->'target'->>'name')=%s AND kind IN ('shield_out','armor_out','hull_out','capacitor_out')))
+                  (lower(COALESCE(support_peers->'target',payload->'target')->>'name')=%s AND kind IN ('shield_out','armor_out','hull_out','capacitor_out')))
                 ORDER BY event_id,received_at,owner
               ) e ORDER BY occurred_at,event_id''', (first,last,recipient['id'],recipient['name'].casefold()))
             for row in cur:
@@ -169,6 +200,8 @@ def summary_scores(km_id, recipient):
         for (payload,) in cur.fetchall():
             for field,resource,unit in (('received_healing','healing','hp'),('received_capacitor','capacitor','gj')):
                 for actor in payload.get(field, []):
+                    if is_tag_actor(actor):
+                        continue
                     key = (actor_key(actor),resource)
                     value = actor.get(unit,0)
                     if key[0] and value > result.get(key,{}).get('amount',0):
@@ -318,8 +351,9 @@ def recalculate(date_from=None, date_to=None):
                 return dict(recipients=0,killmails=0,scores=0,marked=0,purged=0)
             first = max(first, date_from) if date_from else first
             last = min(last+timedelta(minutes=30), date_to) if date_to else last+timedelta(minutes=30)
+            repaired = normalize_stored_peers(first-timedelta(minutes=30), last)
             started,days=prepare_run(lock_conn,first,last)
-            counts = dict(recipients=0,killmails=0,scores=0)
+            counts = dict(recipients=0,killmails=0,scores=0,repaired_peers=repaired)
             for day in days:
                 end = min(day+timedelta(days=1),last)
                 begin = max(day,first)

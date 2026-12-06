@@ -9,7 +9,7 @@ import (
 	"regexp"
 )
 
-const companionVersion = "020"
+const companionVersion = "021"
 const companionVersionHeader = "X-EVEOSINT-Companion-Version"
 const companionDownloadPage = "https://www.eveosint.com/public/downloads"
 
