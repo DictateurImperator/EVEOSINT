@@ -4,6 +4,7 @@ import unittest
 import os
 import json
 import tempfile
+from contextlib import ExitStack, nullcontext
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -149,6 +150,42 @@ class PriceFormulaTests(unittest.TestCase):
 
 
 class AdminJobTests(unittest.TestCase):
+    def test_auto_recipe_recalculation_with_only_pending_future_price_days(self):
+        from scripts import live_killmail_coordination
+        from scripts.killmail_recipe_history import RecipeHistory
+
+        month, available, pending = date(2026, 1, 1), date(2026, 1, 1), date(2026, 1, 2)
+        conn, price_conn = MagicMock(), MagicMock()
+        conn.cursor.return_value.__enter__.return_value.fetchone.side_effect = [
+            (True,), (available,), (1000,), (1000,)]
+        price_conn.cursor.return_value.fetchone.side_effect = [(available, {"34": "3.93"}), None]
+        with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+            progress = Path(directory) / "progress.json"
+            stack.enter_context(patch("sys.argv", ["calculator", "--progress", str(progress), "--min-free-gb", "0"]))
+            stack.enter_context(patch.object(values.psycopg2, "connect", side_effect=[conn, price_conn]))
+            stack.enter_context(patch.object(values.signal, "signal"))
+            stack.enter_context(patch.object(values, "register_default_jsonb"))
+            stack.enter_context(patch.object(live_killmail_coordination, "exclusive", return_value=nullcontext()))
+            for name, result in {
+                "load_config": {}, "RecipeHistory": RecipeHistory(runtime_dir=None),
+                "target_months": [(month, pending)],
+                "price_coverage": (values.START, available, 8402, 0),
+                "load_metadata": {}, "load_equivalents": {}, "load_first_prices": {},
+                "price_stream_query": "offline price stream", "month_counts": (1, 1),
+                "needed_prices": {pending: [(pending, 34)]},
+            }.items():
+                stack.enter_context(patch.object(values, name, return_value=result))
+            update = stack.enter_context(patch.object(values, "update_month", return_value=(0, 0)))
+            with self.assertLogs(values.LOG, level="INFO"):
+                self.assertEqual(values.main(), 0)
+            self.assertEqual(update.call_args.args[2], [])
+            state = json.loads(progress.read_text())
+            self.assertEqual(state["phase"], "completed")
+            self.assertEqual(state["killmails_valued"], 0)
+            self.assertEqual(state["killmails_unvalued"], 1)
+            self.assertEqual(state["active_recipe_version"], "unavailable")
+            self.assertIsNone(state["recipe_snapshot_date"])
+
     def test_job_is_passive_and_has_no_user_range(self):
         with patch.object(jobs, "_read_config_file", return_value={"jobs": []}), patch.object(
             jobs, "_start_process"

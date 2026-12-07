@@ -330,7 +330,8 @@ class Pricing:
         self.valuation_mode = valuation_mode
         self.recipe_history = recipe_history
         self.recipe_day = None
-        self.recipe_version = "fixed"
+        # Auto mode has no active snapshot until an eligible price is calculated.
+        self.recipe_version = None if recipe_history is not None else "fixed"
         self.first_prices = dict(first_prices or {})
 
     def select_recipe_day(self, day):
